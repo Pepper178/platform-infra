@@ -1,0 +1,35 @@
+# Dev overrides + image tags for StarRocks.
+operator:
+  starrocksOperator:
+    image:
+      tag: v1.11.8-348f22e
+starrocks:
+  starrocksCluster:
+    componentValues:
+      image:
+        tag: "" # per-component tags below
+  starrocksFESpec:
+    image:
+      tag: 4.1.8-5e5216b
+    resources:
+      requests: {cpu: 1, memory: 3Gi}
+      limits: {cpu: 4, memory: 4Gi}
+    initContainers:
+      - name: truststore
+        image: ghcr.io/pepper178/starrocks:4.1.8-5e5216b # tag set in values/dev
+        command: [/bin/bash, -ceu]
+        args:
+          - |
+            cp -L "$JAVA_HOME/lib/security/cacerts" /truststore/cacerts
+            chmod u+w /truststore/cacerts
+            keytool -importcert -noprompt -trustcacerts -alias pepper-root-ca \
+              -file /pepper-ca/ca.crt -keystore /truststore/cacerts -storepass changeit
+        volumeMounts:
+          - {name: truststore, mountPath: /truststore}
+          - {name: pepper-ca, mountPath: /pepper-ca}
+  starrocksCnSpec:
+    image:
+      tag: 4.1.8-348f22e
+    resources:
+      requests: {cpu: 2, memory: 8Gi}
+      limits: {cpu: 6, memory: 10Gi}
