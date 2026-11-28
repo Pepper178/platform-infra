@@ -176,6 +176,9 @@ Read a value (on the node):
 | Polaris catalog roles / principals | `manifests/polaris/polaris-bootstrap.py`. New principals' credentials are written back to Vault. |
 | StarRocks users, roles, catalogs, raw views | `manifests/starrocks/starrocks-init.sh`. Quote the reserved word `` `cube` ``. |
 | New raw source | JDBC: a `CREATE EXTERNAL CATALOG` in `starrocks-init.sh` (driver is in the FE and CN images). Files: land them in `ldz` with a stamped `load_date` column and add a view (see the note in `starrocks-init.sh`). |
+| Airflow access per group | Keycloak client roles of `airflow` on each group in `realm-pepper.yaml` (`platform-admins` → Admin, `data-engineers` → User, `analysts` → Viewer). Permissions/policies are created by the `airflow-keycloak-authz` PostSync Job (provider CLI `create-all`, then both decision strategies set to AFFIRMATIVE). |
+| DAGs and dbt models | Live in [platform-dags](https://github.com/Pepper178/platform-dags); Airflow git-syncs its branch `deploy/dev` (main + dbt manifest, written by its CI). No change here needed. |
+| Airflow pools | `manifests/airflow/airflow-pools-job.yaml` (`airflow pools set ...`, PostSync). |
 | Backups | CronJob `pg-dump-nightly` (02:00 UTC) → `s3://dbt-artifacts/backups/<db>/<date>.sql.gz`, newest 7 kept. Run now: `kubectl -n platform-db create job --from=cronjob/pg-dump-nightly pgdump-manual`. |
 
 ---
@@ -218,4 +221,9 @@ to re-run), lands the marketing CSVs in `ldz/olist_marketing/*/load_date=<date>/
 | `/silo` blank page | Use `/silo/` (Traefik redirects); the console only works with the trailing slash. |
 | Admin route returns 403 from the node | `data-dev.pepper.io` must resolve to `192.168.254.100`, not `127.0.0.1`. |
 | `raw_ldz` filter/aggregation on a path column returns nothing | StarRocks 4.1.8 bug with `columns_from_path`; read `load_date` from the file (already done). |
+| Airflow pods stuck in `wait-for-airflow-migrations` | Migrations run as an ArgoCD **Sync** hook (`migrateDatabaseJob.useHelmHooks: false`); the chart's Helm post-install hook would deadlock. Re-sync the `airflow` app. |
+| Airflow login loops / Keycloak "Invalid redirect uri" | The api-server needs `--proxy-headers` (set in `values/base/airflow.yaml`) so redirect URIs are `https://`. |
+| Airflow user gets 403 everywhere | Check the `airflow-keycloak-authz` Job log: resource server and `Admin` permission must be AFFIRMATIVE; the user's group needs an `airflow` client role. |
+| Airflow ↔ Keycloak 404 on token calls | `[keycloak_auth_manager] server_url` must end with `/` (python-keycloak drops `/auth` otherwise). |
+| git-sync `Load key ... error in libcrypto` | The SSH key lost its final newline; the `airflow-git-sync` ExternalSecret re-adds it. |
 | ArgoCD UI shows `ComparisonError` for a service | Its values files don't exist yet (service not built yet) — deploys nothing, harmless. |
