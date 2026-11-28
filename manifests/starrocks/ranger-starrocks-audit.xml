@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!-- Ranger audit of the StarRocks FE: no Solr/Elasticsearch in this platform, so every access decision is
-     written as JSON lines to fe/log/ranger-audit/ (PVC fe-log). Read: kubectl -n starrocks exec starrocks-fe-0 -c fe
-     -- tail /opt/starrocks/fe/log/ranger-audit/starrocks_ranger_audit.log -->
+     written as JSON lines to fe/log/ranger-audit/starrocks_ranger_audit.log (PVC fe-log); see the README.
+     Keep XML comments free of double hyphens: the FE refuses to start on a parse error here. -->
 <configuration>
   <property><name>xasecure.audit.is.enabled</name><value>true</value></property>
   <property><name>xasecure.audit.destination.file</name><value>true</value></property>
