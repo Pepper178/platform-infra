@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Fail if any file under values/ references a host other than data-dev.pepper.io.
-# Checked: every scheme://host URL and every bare *.pepper.io name.
+# Checked: every scheme://host URL and every bare *.pepper.io name. s3:// and s3a:// are skipped
+# (the part after // is a bucket, not a host).
 # Allowed besides data-dev.pepper.io: cluster-internal names (<svc>.<namespace>[.svc[.cluster.local]])
 # for the platform namespaces, localhost, and the image/git hosts github.com / ghcr.io.
 set -euo pipefail
@@ -21,6 +22,7 @@ while IFS=: read -r file line host; do
   fi
 done < <(
   grep -rnoE '[a-zA-Z][a-zA-Z0-9+.-]*://[^/"'"'"' ]+|[A-Za-z0-9.-]+\.pepper\.io' "$DIR" \
+    | grep -vE '^[^:]+:[0-9]+:s3a?://' \
     | sed -E 's#^([^:]+):([0-9]+):([a-zA-Z][a-zA-Z0-9+.-]*://)?(.*@)?#\1:\2:#; s#:[0-9]+$##' 
 )
 if [[ $bad -eq 0 ]]; then echo "check-hosts: OK"; fi
