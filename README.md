@@ -136,8 +136,11 @@ Find where an image is used: `grep -rn 'ghcr.io/pepper178/<name>' values manifes
 
 ### Init / bootstrap Jobs
 Every bootstrap step is an ArgoCD hook Job (`PreSync`/`PostSync`, `hook-delete-policy: BeforeHookCreation`) and
-must be safe to re-run: `keycloak-config-cli`, `polaris-admin-bootstrap`, `polaris-bootstrap`, `starrocks-init`.
-They run again on every sync of their `manifests-<area>` app. Jobs that connect to Postgres or other protected
+must be safe to re-run: `keycloak-config-cli`, `polaris-admin-bootstrap`, `polaris-bootstrap`, `starrocks-init`,
+`ranger-init`, `airflow-pools`. They run again on every sync of their app. Hooks run only inside a sync operation, and
+ArgoCD does not count hooks as app resources: an app holding **only** hooks is Synced from the start and its hooks
+never fire. Always ship the hook's input as a normal resource (ConfigMap) in the same app; changing it then
+triggers a sync and the hook. Jobs that connect to Postgres or other protected
 services must retry their first connection: NetworkPolicy rules need a few seconds to admit a new pod.
 
 ---
@@ -179,7 +182,7 @@ Read a value (on the node):
 | New raw source | JDBC: a `CREATE EXTERNAL CATALOG` in `starrocks-init.sh` (driver is in the FE and CN images). Files: land them in `ldz` with a stamped `load_date` column and add a view (see the note in `starrocks-init.sh`). |
 | Airflow access per group | Keycloak client roles of `airflow` on each group in `realm-pepper.yaml` (`platform-admins` → Admin, `data-engineers` → User, `analysts` → Viewer). Permissions/policies are created by the `airflow-keycloak-authz` PostSync Job (provider CLI `create-all`, then both decision strategies set to AFFIRMATIVE). |
 | DAGs and dbt models | Live in [platform-dags](https://github.com/Pepper178/platform-dags); Airflow git-syncs its branch `deploy/dev` (main + dbt manifest, written by its CI). No change here needed. |
-| Airflow pools | `manifests/airflow/airflow-pools-job.yaml` (`airflow pools set ...`, PostSync). |
+| Airflow pools | `manifests/airflow/airflow-pools-configmap.yaml` (`pools.json`); the `airflow-pools` PostSync Job imports it on every change. |
 | Backups | CronJob `pg-dump-nightly` (02:00 UTC) → `s3://dbt-artifacts/backups/<db>/<date>.sql.gz`, newest 7 kept. Run now: `kubectl -n platform-db create job --from=cronjob/pg-dump-nightly pgdump-manual`. |
 
 ### Data access: Ranger + StarRocks
