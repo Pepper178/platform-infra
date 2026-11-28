@@ -1,0 +1,45 @@
+# Keycloak (codecentric keycloakx 7.4.0, official image quay.io/keycloak/keycloak). Keys checked against
+# .charts/keycloak/values.yaml. Served at https://data-dev.pepper.io/auth (no strip).
+fullnameOverride: keycloak     # Service keycloak-http.keycloak:80
+
+image:
+  repository: quay.io/keycloak/keycloak
+  tag: "26.8.1"
+
+command: ["/opt/keycloak/bin/kc.sh", "start"]
+
+http:
+  relativePath: /auth          # -> KC_HTTP_RELATIVE_PATH
+
+proxy:
+  enabled: true
+  mode: xforwarded             # -> KC_PROXY_HEADERS (Traefik sends X-Forwarded-*)
+  http:
+    enabled: true              # -> KC_HTTP_ENABLED (TLS ends at Traefik)
+
+database:
+  vendor: postgres             # -> KC_DB
+  hostname: platform-pg-rw.platform-db
+  port: 5432
+  database: keycloak
+  username: keycloak
+  existingSecret: keycloak-db  # ExternalSecret from platform/db/keycloak
+  existingSecretKey: password
+
+dbchecker:
+  enabled: true                # wait for Postgres (also rides out the NetworkPolicy start-up delay)
+
+extraEnv: |
+  - name: KC_HOSTNAME
+    value: https://data-dev.pepper.io/auth
+  - name: KC_DB_URL_PROPERTIES
+    value: "?sslmode=require"
+  - name: KC_BOOTSTRAP_ADMIN_USERNAME     # break-glass only (platform/keycloak/admin)
+    valueFrom: {secretKeyRef: {name: keycloak-admin, key: username}}
+  - name: KC_BOOTSTRAP_ADMIN_PASSWORD
+    valueFrom: {secretKeyRef: {name: keycloak-admin, key: password}}
+
+metrics:
+  enabled: true
+health:
+  enabled: true
