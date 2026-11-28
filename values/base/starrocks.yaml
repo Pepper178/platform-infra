@@ -33,6 +33,7 @@ starrocks:
       - {name: ranger-starrocks-audit, mountPath: /opt/starrocks/fe/conf/ranger-starrocks-audit.xml, subPath: ranger-starrocks-audit.xml}
     secrets:
       - {name: ranger-starrocks-security, mountPath: /opt/starrocks/fe/conf/ranger-starrocks-security.xml, subPath: ranger-starrocks-security.xml}
+      - {name: starrocks-fe-tls, mountPath: /tls/keystore.p12, subPath: keystore.p12}   # manifests/starrocks/fe-tls-cert.yaml
     emptyDirs:
       - {name: truststore, mountPath: /truststore}
     # JVM truststore = JDK cacerts + Pepper Root CA (FE calls Keycloak/public URL from task 12 on).
@@ -67,6 +68,13 @@ starrocks:
       # Authorization by Apache Ranger (service starrocks_dev, policies in platform-infra .charts/ranger/files/policies).
       # External catalogs opt in with "catalog.access.control" = "ranger" (starrocks-init).
       access_control = ranger
+      # Logins: native users (root, dbt) first, then Keycloak (realm pepper). keycloak_jwt = a Keycloak token as
+      # credential (MySQL OpenID Connect clients), keycloak = OAuth2 authorization code. Both created by starrocks-init.
+      authentication_chain = native,keycloak_jwt,keycloak
+      # MySQL protocol TLS (optional for clients; required by token logins). Keystore: fe-tls-cert.yaml.
+      ssl_keystore_location = /tls/keystore.p12
+      ssl_keystore_password = changeit
+      ssl_key_password = changeit
   starrocksCnSpec:
     image:
       repository: ghcr.io/pepper178/starrocks-cn

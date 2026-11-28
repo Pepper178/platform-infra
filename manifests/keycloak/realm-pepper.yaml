@@ -144,6 +144,16 @@ clients:
         post.logout.redirect.uris: "https://data-dev.pepper.io/starrocks/*"
       defaultClientScopes: [basic, profile, email, roles, web-origins, acr, groups]
       optionalClientScopes: [offline_access]
+      protocolMappers:
+        # StarRocks security integrations require aud=starrocks (required_audience)
+        - name: audience
+          protocol: openid-connect
+          protocolMapper: oidc-audience-mapper
+          consentRequired: false
+          config:
+            included.client.audience: starrocks
+            access.token.claim: "true"
+            id.token.claim: "false"
     - clientId: silo
       name: silo
       enabled: true
