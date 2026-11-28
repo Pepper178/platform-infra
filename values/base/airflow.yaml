@@ -81,6 +81,10 @@ extraEnvFrom: |
   - secretRef:
       name: airflow-runtime        # AIRFLOW__KEYCLOAK_AUTH_MANAGER__CLIENT_SECRET, AIRFLOW_CONN_SILO_LOGS
 
+# Behind Traefik: trust X-Forwarded-Proto so login redirect URIs are https (with FORWARDED_ALLOW_IPS above).
+apiServer:
+  args: ["bash", "-c", "exec airflow api-server --proxy-headers"]
+
 # KubernetesExecutor task pods (dbt runs here)
 workers:
   env:
