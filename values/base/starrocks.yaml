@@ -7,6 +7,8 @@ operator:
     image:
       repository: ghcr.io/pepper178/starrocks-operator
     imagePullPolicy: IfNotPresent
+    # Plain volume names for configMaps/secrets (no hash suffix), so our FE initContainer can mount `pepper-ca`.
+    volumeNameWithHash: false
 
 starrocks:
   timeZone: UTC
