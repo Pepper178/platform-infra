@@ -12,7 +12,7 @@ from ranger_api import Ranger, env, log
 
 KC = env("KEYCLOAK_URL").rstrip("/")
 REALM = env("KEYCLOAK_REALM")
-RESERVED = {"admin", "rangerusersync", "rangertagsync", "keyadmin", "root", "dbt"}
+RESERVED = {"admin", "rangerusersync", "rangertagsync", "keyadmin", "root", "dbt", "starrocks-plugin"}
 SOURCE = json.dumps({"sync_source": "keycloak"})
 
 

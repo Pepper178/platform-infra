@@ -45,11 +45,30 @@ if missing:
     r.call("POST", "/service/xusers/ugsync/users", {"vXUsers": missing})
 log("native users: root, dbt", f"({len(missing)} created)")
 
-# 3. service
+# 3. plugin account: StarRocks FEs download policies/userstore with it (Ranger 2.9 refuses anonymous downloads).
+#    Internal user (password = Vault platform/ranger/plugins); an external user of that name (auto-created by
+#    Ranger from the service's lookup config) is replaced.
+PLUGIN_USER, PLUGIN_PW = env("LOOKUP_USER"), env("LOOKUP_PASSWORD")
+u = r.get_user(PLUGIN_USER)
+if u and u.get("userSource") != 0:
+    r.call("DELETE", f"/service/xusers/secure/users/id/{u['id']}?forceDelete=true")
+    u = None
+if u:
+    r.call("PUT", f"/service/xusers/secure/users/{u['id']}", dict(u, password=PLUGIN_PW))
+    log(f"plugin user {PLUGIN_USER}: password synced")
+else:
+    r.call("POST", "/service/xusers/secure/users",
+           {"name": PLUGIN_USER, "firstName": PLUGIN_USER, "lastName": "plugin", "password": PLUGIN_PW, "userSource": 0,
+            "status": 1, "isVisible": 1, "userRoleList": ["ROLE_USER"]})
+    log(f"plugin user {PLUGIN_USER}: created")
+
+# 4. service
 svc = {"name": SERVICE, "displayName": SERVICE, "type": sd["name"], "isEnabled": True,
        "description": "StarRocks (dev): policies from platform-infra .charts/ranger/files/policies",
-       "configs": {"username": env("LOOKUP_USER"), "password": env("LOOKUP_PASSWORD"),
-                   "jdbc.driverClassName": "com.mysql.cj.jdbc.Driver", "jdbc.url": env("STARROCKS_JDBC_URL")}}
+       "configs": {"username": PLUGIN_USER, "password": PLUGIN_PW,
+                   "jdbc.driverClassName": "com.mysql.cj.jdbc.Driver", "jdbc.url": env("STARROCKS_JDBC_URL"),
+                   "policy.download.auth.users": PLUGIN_USER, "userstore.download.auth.users": PLUGIN_USER,
+                   "tag.download.auth.users": PLUGIN_USER}}
 cur = r.call("GET", f"{API}/service/name/{SERVICE}", ok404=True)
 if cur:
     svc["id"] = cur["id"]
@@ -59,7 +78,7 @@ else:
     r.call("POST", f"{API}/service", svc)
     log(f"service {SERVICE}: created")
 
-# 4. policies: delete unmanaged first (resource signatures must stay unique), then create/update by name
+# 5. policies: delete unmanaged first (resource signatures must stay unique), then create/update by name
 want = {}
 for f in sorted(glob.glob(os.path.join(POLICY_DIR, "*.json"))):
     for p in json.load(open(f)):
