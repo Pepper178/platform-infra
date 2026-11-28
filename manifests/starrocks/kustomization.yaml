@@ -1,0 +1,10 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: starrocks
+resources:
+  - starrocks-init-job.yaml
+configMapGenerator:
+  - name: starrocks-init-script
+    files: [starrocks-init.sh]
+generatorOptions:
+  disableNameSuffixHash: true
