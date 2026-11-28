@@ -1,0 +1,29 @@
+# PostSync: Airflow pools (idempotent `pools set`). dbt tasks run in pool `dbt` (4 slots).
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: airflow-pools
+  namespace: airflow
+  annotations:
+    argocd.argoproj.io/hook: PostSync
+    argocd.argoproj.io/hook-delete-policy: BeforeHookCreation
+spec:
+  backoffLimit: 6
+  template:
+    spec:
+      restartPolicy: Never
+      containers:
+        - name: pools
+          image: ghcr.io/pepper178/airflow:3.2.2-229591a
+          command: [bash, -ceu]
+          args:
+            - |
+              # metadata DB is created by the chart's migration job; retry until it is ready (and through the NetworkPolicy start-up delay)
+              for i in $(seq 1 60); do airflow db check >/dev/null 2>&1 && break; sleep 10; done
+              airflow pools set dbt 4 "dbt models (Cosmos), one slot per model run"
+              airflow pools list
+          env:
+            - name: AIRFLOW__DATABASE__SQL_ALCHEMY_CONN
+              valueFrom: {secretKeyRef: {name: airflow-metadata, key: connection}}
+          resources:
+            requests: {cpu: 100m, memory: 256Mi}
