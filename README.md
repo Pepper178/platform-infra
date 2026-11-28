@@ -174,12 +174,51 @@ Read a value (on the node):
 | New Postgres database/role | `values/base/cnpg-cluster.yaml` `cluster.roles` + `manifests/postgres/databases.yaml` + `role-secrets.yaml` + Vault `platform/db/<db>`. `pg_hba` only allows each role into the database with its own name (`sameuser`). |
 | New bucket / S3 user | `values/base/silo.yaml` (`buckets`, `policies`, `users`) + Vault `platform/silo/<user>`. |
 | Polaris catalog roles / principals | `manifests/polaris/polaris-bootstrap.py`. New principals' credentials are written back to Vault. |
-| StarRocks users, roles, catalogs, raw views | `manifests/starrocks/starrocks-init.sh`. Quote the reserved word `` `cube` ``. |
+| StarRocks native users, catalogs, raw views, security integrations | `manifests/starrocks/starrocks-init.sh`. Quote the reserved word `` `cube` ``. Never `ALTER CATALOG` (see Troubleshooting); credential changes recreate the catalog automatically. |
+| Who may read/write what in StarRocks | Ranger policies in `.charts/ranger/files/policies/*.json` (see *Data access* below). No `GRANT`s. |
 | New raw source | JDBC: a `CREATE EXTERNAL CATALOG` in `starrocks-init.sh` (driver is in the FE and CN images). Files: land them in `ldz` with a stamped `load_date` column and add a view (see the note in `starrocks-init.sh`). |
 | Airflow access per group | Keycloak client roles of `airflow` on each group in `realm-pepper.yaml` (`platform-admins` → Admin, `data-engineers` → User, `analysts` → Viewer). Permissions/policies are created by the `airflow-keycloak-authz` PostSync Job (provider CLI `create-all`, then both decision strategies set to AFFIRMATIVE). |
 | DAGs and dbt models | Live in [platform-dags](https://github.com/Pepper178/platform-dags); Airflow git-syncs its branch `deploy/dev` (main + dbt manifest, written by its CI). No change here needed. |
 | Airflow pools | `manifests/airflow/airflow-pools-job.yaml` (`airflow pools set ...`, PostSync). |
 | Backups | CronJob `pg-dump-nightly` (02:00 UTC) → `s3://dbt-artifacts/backups/<db>/<date>.sql.gz`, newest 7 kept. Run now: `kubectl -n platform-db create job --from=cronjob/pg-dump-nightly pgdump-manual`. |
+
+### Data access: Ranger + StarRocks
+
+StarRocks authorizes every statement with **Apache Ranger** (fe.conf `access_control = ranger`, external catalogs
+`"catalog.access.control" = "ranger"`). Ranger service `starrocks_dev`, policies from Git:
+
+| Who | Access |
+|---|---|
+| `platform-admins`, native `root` | everything (all catalogs, system, storage volumes, ...) |
+| native `dbt` (Airflow/Cosmos) | read `raw_olist`, `default_catalog.raw_ldz`; everything in `warehouse` |
+| `data-engineers` | read every table and view (incl. `raw_ldz`); no writes |
+| `analysts` | read `warehouse.cube` and `warehouse.rpt` only |
+
+- **Change a policy:** edit `.charts/ranger/files/policies/*.json`, PR, merge. ArgoCD syncs `ranger`; the
+  `ranger-init` PostSync Job creates/updates policies by name and **deletes policies not in Git** (UI edits are
+  overwritten). The FE polls Ranger every 30 s. Each file groups policies by resource level; Ranger allows each
+  access type only on one level (`usage`: catalog, `create table`: database, `insert`/`delete`/`drop`: table,
+  `select`: column or view) and rejects two policies with identical resources, so add principals to the existing
+  policy instead of copying it.
+- **Users and groups** come from Keycloak: CronJob `ranger-usersync` (every 15 min) mirrors users, groups and
+  memberships into Ranger; the FE plugin reads memberships from Ranger's userstore (`use.rangerGroups`). Adding a
+  person to a Keycloak group gives SQL access within ~15 min. Run it now:
+  `kubectl -n ranger create job --from=cronjob/ranger-usersync usersync-now`. It never deletes Ranger users; leavers
+  lose their group memberships.
+- **SQL login (people):** Keycloak username + a Keycloak token as credential, over TLS (port 9030 accepts TLS;
+  certificate from `pepper-ca`). Get a token with `scripts/starrocks-token.sh` (browser login, device flow, token
+  valid ~5 min to connect), then connect with a MySQL OpenID Connect client: mysql 9.2+
+  `--authentication-openid-connect-client-id-token-file`, Connector/J 9.1+ (DBeaver) `idTokenFile`, or
+  mysql-connector-python 9.x `openid_token_file`. Examples in the script header. Integration `keycloak` (OAuth2
+  authorization code) also exists for clients that speak StarRocks' `authentication_oauth2_client`.
+  `authentication_chain = native,keycloak_jwt,keycloak`: `root` and `dbt` are native.
+- **Audit:** no Solr/Elasticsearch, so the plugin writes decisions as JSON lines to
+  `/opt/starrocks/fe/log/ranger-audit/starrocks_ranger_audit.log` in the FE pod (`"result":0` = denied):
+  `kubectl -n starrocks exec starrocks-fe-0 -c fe -- grep '"result":0' /opt/starrocks/fe/log/ranger-audit/starrocks_ranger_audit.log | tail`.
+- **Ranger UI** `https://data-dev.pepper.io/ranger` (admin LAN): break-glass `admin` (Vault `ranger/admin`) only.
+  Ranger 2.9 has no Keycloak/OIDC login (Knox SSO only); look, don't edit: Git is the source of truth.
+- **Plugin account:** the FE downloads policies and the userstore as internal Ranger user `starrocks-plugin`
+  (Vault `ranger/plugins`, kept in sync by `ranger-init`); Ranger 2.9 refuses anonymous plugin downloads.
 
 ---
 
@@ -226,4 +265,9 @@ to re-run), lands the marketing CSVs in `ldz/olist_marketing/*/load_date=<date>/
 | Airflow user gets 403 everywhere | Check the `airflow-keycloak-authz` Job log: resource server and `Admin` permission must be AFFIRMATIVE; the user's group needs an `airflow` client role. |
 | Airflow ↔ Keycloak 404 on token calls | `[keycloak_auth_manager] server_url` must end with `/` (python-keycloak drops `/auth` otherwise). |
 | git-sync `Load key ... error in libcrypto` | The SSH key lost its final newline; the `airflow-git-sync` ExternalSecret re-adds it. |
+| StarRocks FE crash-loops right after a Ranger config change | Parse error in `ranger-starrocks-*.xml` (e.g. `--` inside an XML comment) hides the whole plugin config ("Ranger URL is null"). Check `fe.log` in the FE log volume. |
+| `Access denied; you need ... privilege` in StarRocks | Expected when no policy matches. See the audit log (above), then the policy files. New Keycloak group member: wait for `ranger-usersync` or run it now. |
+| SQL client: `authentication_openid_connect_client cannot be loaded` / "connection is insecure" | Token logins need a MySQL OpenID Connect client (mysql 9.2+, Connector/J 9.1+, mysql-connector-python 9.x) **and** TLS. |
+| Catalog secrets in `fe.log` | StarRocks 4.1.8 logs all catalog properties in plain text on `ALTER CATALOG` (and on journal replay). starrocks-init never alters catalogs; never do it by hand. `raw_ldz` view SQL (with the read-only `ldz-reader` key) is logged when views are created/replayed: known limitation. |
+| SQL TLS certificate renewed but clients still see the old one | The FE reads its keystore at start: `kubectl -n starrocks delete pod starrocks-fe-0` (yearly). |
 | ArgoCD UI shows `ComparisonError` for a service | Its values files don't exist yet (service not built yet) — deploys nothing, harmless. |

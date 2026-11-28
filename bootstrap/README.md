@@ -63,5 +63,9 @@ Users are never stored in Git. Realm, groups, client scopes and clients come fro
 | `data-engineers` | build and run pipelines; read-only in ArgoCD, `readwrite` in Silo |
 | `analysts` | read curated data (`warehouse.cube`, `warehouse.rpt`) |
 
+StarRocks (SQL) access follows the group within ~15 minutes (CronJob `ranger-usersync` mirrors Keycloak into
+Ranger); no change in Ranger or StarRocks is needed. SQL login: `scripts/starrocks-token.sh`, see the main README
+(*Data access*).
+
 Break-glass admin password:
 `kubectl -n keycloak get secret keycloak-admin -o jsonpath='{.data.password}' | base64 -d`
