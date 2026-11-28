@@ -1,0 +1,44 @@
+{{- if .Values.init.enabled }}
+# ranger-init: StarRocks service definition + service + policies. PostSync hook, safe to re-run.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: ranger-init
+  labels: {{- include "ranger.labels" . | nindent 4 }}
+  annotations:
+    argocd.argoproj.io/hook: PostSync
+    argocd.argoproj.io/hook-delete-policy: BeforeHookCreation
+    checksum/policies: {{ (.Files.Glob "files/policies/*.json").AsConfig | sha256sum | trunc 16 }}
+spec:
+  backoffLimit: 4
+  template:
+    spec:
+      restartPolicy: Never
+      containers:
+        - name: ranger-init
+          image: {{ include "ranger.image" . }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          command: [python3, /scripts/ranger_init.py]
+          env:
+            - {name: PYTHONPATH, value: /scripts}
+            - {name: PYTHONDONTWRITEBYTECODE, value: "1"}
+            - {name: RANGER_URL, value: {{ include "ranger.url" . | quote }}}
+            - name: RANGER_ADMIN_PASSWORD
+              valueFrom: {secretKeyRef: {name: {{ .Values.adminSecret }}, key: admin_password}}
+            - {name: SERVICE_NAME, value: {{ .Values.init.serviceName | quote }}}
+            - {name: STARROCKS_JDBC_URL, value: {{ .Values.init.starrocksJdbcUrl | quote }}}
+            - name: LOOKUP_USER
+              valueFrom: {secretKeyRef: {name: {{ .Values.init.pluginSecret }}, key: username}}
+            - name: LOOKUP_PASSWORD
+              valueFrom: {secretKeyRef: {name: {{ .Values.init.pluginSecret }}, key: password}}
+          volumeMounts:
+            - {name: scripts, mountPath: /scripts, readOnly: true}
+            - {name: policies, mountPath: /policies, readOnly: true}
+          resources:
+            requests: {cpu: 50m, memory: 64Mi}
+      volumes:
+        - name: scripts
+          configMap: {name: ranger-scripts}
+        - name: policies
+          configMap: {name: ranger-policies}
+{{- end }}

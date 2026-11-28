@@ -1,0 +1,16 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: ranger-scripts
+  labels: {{- include "ranger.labels" . | nindent 4 }}
+data:
+{{ (.Files.Glob "files/scripts/*.py").AsConfig | indent 2 }}
+---
+# StarRocks policies (Git = source of truth): applied by ranger-init, which also deletes policies not listed.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: ranger-policies
+  labels: {{- include "ranger.labels" . | nindent 4 }}
+data:
+{{ (.Files.Glob "files/policies/*.json").AsConfig | indent 2 }}

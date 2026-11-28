@@ -1,0 +1,140 @@
+[
+ {
+  "name": "tables: all",
+  "description": "platform-admins + root: every table-level action.",
+  "isEnabled": true,
+  "isAuditEnabled": true,
+  "resources": {
+   "catalog": {
+    "values": [
+     "*"
+    ],
+    "isExcludes": false,
+    "isRecursive": false
+   },
+   "database": {
+    "values": [
+     "*"
+    ],
+    "isExcludes": false,
+    "isRecursive": false
+   },
+   "table": {
+    "values": [
+     "*"
+    ],
+    "isExcludes": false,
+    "isRecursive": false
+   }
+  },
+  "policyItems": [
+   {
+    "accesses": [
+     {
+      "type": "delete",
+      "isAllowed": true
+     },
+     {
+      "type": "drop",
+      "isAllowed": true
+     },
+     {
+      "type": "insert",
+      "isAllowed": true
+     },
+     {
+      "type": "alter",
+      "isAllowed": true
+     },
+     {
+      "type": "export",
+      "isAllowed": true
+     },
+     {
+      "type": "update",
+      "isAllowed": true
+     },
+     {
+      "type": "refresh",
+      "isAllowed": true
+     }
+    ],
+    "users": [
+     "root"
+    ],
+    "groups": [
+     "platform-admins"
+    ],
+    "delegateAdmin": false
+   }
+  ]
+ },
+ {
+  "name": "warehouse tables: dbt",
+  "description": "dbt writes every warehouse table (insert overwrite, iceberg_upsert deletes).",
+  "isEnabled": true,
+  "isAuditEnabled": true,
+  "resources": {
+   "catalog": {
+    "values": [
+     "warehouse"
+    ],
+    "isExcludes": false,
+    "isRecursive": false
+   },
+   "database": {
+    "values": [
+     "*"
+    ],
+    "isExcludes": false,
+    "isRecursive": false
+   },
+   "table": {
+    "values": [
+     "*"
+    ],
+    "isExcludes": false,
+    "isRecursive": false
+   }
+  },
+  "policyItems": [
+   {
+    "accesses": [
+     {
+      "type": "delete",
+      "isAllowed": true
+     },
+     {
+      "type": "drop",
+      "isAllowed": true
+     },
+     {
+      "type": "insert",
+      "isAllowed": true
+     },
+     {
+      "type": "alter",
+      "isAllowed": true
+     },
+     {
+      "type": "export",
+      "isAllowed": true
+     },
+     {
+      "type": "update",
+      "isAllowed": true
+     },
+     {
+      "type": "refresh",
+      "isAllowed": true
+     }
+    ],
+    "users": [
+     "dbt"
+    ],
+    "groups": [],
+    "delegateAdmin": false
+   }
+  ]
+ }
+]
