@@ -14,7 +14,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
-BASE = os.environ["POLARIS_URL"].rstrip("/")          # http://polaris.polaris:8181/polaris
+BASE = os.environ["POLARIS_URL"].rstrip("/")          # http://polaris.polaris:8181
 REALM = os.environ.get("POLARIS_REALM", "POLARIS")
 VAULT = os.environ["VAULT_ADDR"].rstrip("/")
 VAULT_ROLE = os.environ["VAULT_ROLE"]

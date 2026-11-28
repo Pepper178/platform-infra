@@ -1,4 +1,14 @@
-# Polaris REST API (no UI) at /polaris; native root path, no strip.
+# Polaris REST API (no UI) at /polaris. Polaris cannot change its base path at runtime
+# (quarkus.http.root-path is build-time), so strip /polaris here. In-cluster clients use http://polaris.polaris:8181/api/...
+apiVersion: traefik.io/v1alpha1
+kind: Middleware
+metadata:
+  name: strip-polaris
+  namespace: polaris
+spec:
+  stripPrefix:
+    prefixes: [/polaris]
+---
 apiVersion: traefik.io/v1alpha1
 kind: IngressRoute
 metadata:
@@ -9,6 +19,8 @@ spec:
   routes:
     - match: Host(`data-dev.pepper.io`) && PathPrefix(`/polaris`)
       kind: Rule
+      middlewares:
+        - {name: strip-polaris, namespace: polaris}
       services:
         - name: polaris
           port: 8181
