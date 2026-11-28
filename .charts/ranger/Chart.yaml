@@ -1,6 +1,6 @@
 apiVersion: v2
 name: ranger
-description: In-house chart for Apache Ranger admin (filled in task 12)
+description: In-house chart for Apache Ranger admin (StarRocks authorization), ranger-init and ranger-usersync
 type: application
-version: 0.1.0
-appVersion: "2.x"
+version: 0.2.0
+appVersion: "2.9.0"
