@@ -15,7 +15,7 @@ spec:
       restartPolicy: Never
       containers:
         - name: admin-tool
-          image: apache/polaris-admin-tool:1.8.0
+          image: ghcr.io/pepper178/polaris-admin-tool:1.8.0-348f22e
           command: [/bin/bash, -ceu]
           args:
             - |

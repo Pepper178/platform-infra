@@ -2,3 +2,5 @@
 replicaCount: 1
 crds:
   create: true
+image:
+  repository: ghcr.io/pepper178/cloudnative-pg

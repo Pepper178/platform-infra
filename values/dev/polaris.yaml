@@ -2,3 +2,18 @@
 resources:
   requests: {cpu: 200m, memory: 512Mi}
   limits: {memory: 1Gi}
+image:
+  tag: 1.8.0-348f22e
+extraInitContainers:
+  - name: truststore
+    image: ghcr.io/pepper178/polaris:1.8.0-348f22e
+    command: [/bin/bash, -ceu]
+    args:
+      - |
+        cp -L "$JAVA_HOME/lib/security/cacerts" /truststore/cacerts
+        chmod u+w /truststore/cacerts
+        keytool -importcert -noprompt -trustcacerts -alias pepper-root-ca \
+          -file /pepper-ca/ca.crt -keystore /truststore/cacerts -storepass changeit
+    volumeMounts:
+      - {name: truststore, mountPath: /truststore}
+      - {name: pepper-ca, mountPath: /pepper-ca, readOnly: true}

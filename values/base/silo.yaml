@@ -1,21 +1,16 @@
 # Silo (pgsty MinIO fork), chart 7.0.5 from pgsty/silo helm/silo. Keys checked against .charts/silo/values.yaml.
 # S3 API: silo.storage:9000 (internal only). Console: https://data-dev.pepper.io/silo (strip + admin allowlist).
 image:
-  repository: pgsty/silo
-  tag: RELEASE.2026-11-12T00-00-00Z     # explicit: --reuse-values would keep an old tag
+  repository: ghcr.io/pepper178/silo
 mcImage:
-  repository: pgsty/mc
-  tag: RELEASE.2026-11-12T00-00-00Z
-
+  repository: ghcr.io/pepper178/mc
 mode: standalone
 replicas: 1
 persistence:
   enabled: true
   storageClass: local-path
   size: 100Gi
-
-existingSecret: silo-root          # rootUser/rootPassword from platform/silo/root (break-glass)
-
+existingSecret: silo-root # rootUser/rootPassword from platform/silo/root (break-glass)
 service:
   type: ClusterIP
   port: "9000"
@@ -24,7 +19,6 @@ consoleService:
   port: "9001"
 ingress: {enabled: false}
 consoleIngress: {enabled: false}
-
 # Trust Pepper Root CA (Silo calls Keycloak on the public URL): CAs dir under certsPath.
 extraVolumes:
   - name: pepper-ca
@@ -33,28 +27,24 @@ extraVolumeMounts:
   - name: pepper-ca
     mountPath: /etc/silo/certs/CAs
     readOnly: true
-
 environment:
   MINIO_BROWSER_REDIRECT_URL: https://data-dev.pepper.io/silo
-
 oidc:
   enabled: true
   configUrl: https://data-dev.pepper.io/auth/realms/pepper/.well-known/openid-configuration
   existingClientSecretName: silo-oidc
   existingClientIdKey: clientId
   existingClientSecretKey: clientSecret
-  claimName: policy                 # consoleAdmin (platform-admins) / readwrite (data-engineers)
+  claimName: policy # consoleAdmin (platform-admins) / readwrite (data-engineers)
   scopes: "openid,profile,email"
   redirectUri: https://data-dev.pepper.io/silo/oauth_callback
   displayName: Keycloak
-
 buckets:
-  - {name: warehouse,      policy: none, purge: false}
-  - {name: ldz,            policy: none, purge: false}
+  - {name: warehouse, policy: none, purge: false}
+  - {name: ldz, policy: none, purge: false}
   - {name: starrocks-data, policy: none, purge: false}
-  - {name: airflow-logs,   policy: none, purge: false}
-  - {name: dbt-artifacts,  policy: none, purge: false}
-
+  - {name: airflow-logs, policy: none, purge: false}
+  - {name: dbt-artifacts, policy: none, purge: false}
 policies:
   - name: polaris-rw
     statements:
@@ -76,11 +66,10 @@ policies:
     statements:
       - {resources: ["arn:aws:s3:::airflow-logs", "arn:aws:s3:::dbt-artifacts"], actions: ["s3:GetBucketLocation", "s3:ListBucket", "s3:ListBucketMultipartUploads"]}
       - {resources: ["arn:aws:s3:::airflow-logs/*", "arn:aws:s3:::dbt-artifacts/*"], actions: ["s3:GetObject", "s3:PutObject", "s3:DeleteObject", "s3:AbortMultipartUpload", "s3:ListMultipartUploadParts"]}
-
 # Service users; secret keys from Secret silo-users (one key per user, from platform/silo/<user>).
 users:
-  - {accessKey: polaris,    existingSecret: silo-users, existingSecretKey: polaris,    policy: polaris-rw}
-  - {accessKey: starrocks,  existingSecret: silo-users, existingSecretKey: starrocks,  policy: starrocks-rw}
+  - {accessKey: polaris, existingSecret: silo-users, existingSecretKey: polaris, policy: polaris-rw}
+  - {accessKey: starrocks, existingSecret: silo-users, existingSecretKey: starrocks, policy: starrocks-rw}
   - {accessKey: ldz-reader, existingSecret: silo-users, existingSecretKey: ldz-reader, policy: ldz-read}
   - {accessKey: ldz-writer, existingSecret: silo-users, existingSecretKey: ldz-writer, policy: ldz-write}
-  - {accessKey: airflow,    existingSecret: silo-users, existingSecretKey: airflow,    policy: airflow-rw}
+  - {accessKey: airflow, existingSecret: silo-users, existingSecretKey: airflow, policy: airflow-rw}

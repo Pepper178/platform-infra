@@ -1,3 +1,14 @@
 # Dev overrides for cert-manager.
 resources:
   requests: {cpu: 20m, memory: 64Mi}
+image:
+  tag: v1.21.3-348f22e
+webhook:
+  image:
+    tag: v1.21.3-348f22e
+cainjector:
+  image:
+    tag: v1.21.3-348f22e
+startupapicheck:
+  image:
+    tag: v1.21.3-348f22e

@@ -1,10 +1,9 @@
 # Traefik: single ingress for data-dev.pepper.io. Keys checked against .charts/traefik/values.yaml (chart 43.0.0).
 image:
-  tag: v3.8.0
-
+  registry: ghcr.io
+  repository: pepper178/traefik
 deployment:
   replicas: 1
-
 ports:
   web:
     port: 8000
@@ -20,12 +19,11 @@ ports:
     port: 8443
     exposedPort: 443
     expose: {default: true}
-  starrocks:            # StarRocks MySQL protocol (IngressRouteTCP added in task 08)
+  starrocks: # StarRocks MySQL protocol (IngressRouteTCP added in task 08)
     port: 9030
     exposedPort: 9030
     expose: {default: true}
     protocol: TCP
-
 providers:
   kubernetesCRD:
     enabled: true
@@ -34,7 +32,6 @@ providers:
     enabled: false
   kubernetesGateway:
     enabled: false
-
 # We route with IngressRoute CRDs only.
 gateway:
   enabled: false
@@ -42,11 +39,9 @@ gatewayClass:
   enabled: false
 ingressClass:
   enabled: false
-
 service:
   spec:
-    type: LoadBalancer          # k3s ServiceLB binds node ports 80/443/9030
-    externalTrafficPolicy: Local  # keep client source IP for ip-allowlist-admin
-
+    type: LoadBalancer # k3s ServiceLB binds node ports 80/443/9030
+    externalTrafficPolicy: Local # keep client source IP for ip-allowlist-admin
 accessLog:
   enabled: true

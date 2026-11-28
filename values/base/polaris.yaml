@@ -2,43 +2,36 @@
 # REST: http://polaris.polaris:8181/api/... ; public https://data-dev.pepper.io/polaris (Traefik strips /polaris:
 # quarkus.http.root-path is fixed at image build time, so Polaris has no runtime base-path setting).
 image:
-  repository: apache/polaris
-  tag: "1.8.0"
-
+  repository: ghcr.io/pepper178/polaris
 persistence:
   type: relational-jdbc
   relationalJdbc:
     additionalProperties:
-      currentSchema: polaris_schema   # created by the CNPG Database CR (manifests/postgres/databases.yaml)
+      currentSchema: polaris_schema # created by the CNPG Database CR (manifests/postgres/databases.yaml)
     secret:
-      name: polaris-db          # username/password/jdbcUrl, from platform/db/polaris
+      name: polaris-db # username/password/jdbcUrl, from platform/db/polaris
       username: username
       password: password
       jdbcUrl: jdbcUrl
-
 realmContext:
   type: default
   realms: [POLARIS]
-
 features:
   SUPPORTED_CATALOG_STORAGE_TYPES: [S3]
-
 # Polaris' own S3 access to s3://warehouse (Silo user `polaris`). No STS on Silo.
 storage:
   secret:
     name: polaris-storage
     awsAccessKeyId: awsAccessKeyId
     awsSecretAccessKey: awsSecretAccessKey
-
 # Mixed: Polaris-issued tokens (client_credentials, e.g. StarRocks) + Keycloak tokens for people.
 authentication:
   type: mixed
   authenticator: {type: default}
   tokenService: {type: default}
   tokenBroker:
-    type: rsa-key-pair          # no secret: per-pod generated key pair (single replica, dev)
+    type: rsa-key-pair # no secret: per-pod generated key pair (single replica, dev)
     maxTokenGeneration: PT1H
-
 oidc:
   authServeUrl: https://data-dev.pepper.io/auth/realms/pepper
   client:
@@ -52,20 +45,18 @@ oidc:
     rolesClaimPath: groups
     mappings:
       - {regex: "^platform-admins$", replacement: "PRINCIPAL_ROLE:service_admin"}
-      - {regex: "^data-engineers$",  replacement: "PRINCIPAL_ROLE:engine_rw"}
-      - {regex: "^analysts$",        replacement: "PRINCIPAL_ROLE:reader_ro"}
-
+      - {regex: "^data-engineers$", replacement: "PRINCIPAL_ROLE:engine_rw"}
+      - {regex: "^analysts$", replacement: "PRINCIPAL_ROLE:reader_ro"}
 advancedConfig:
   quarkus.http.access-log.enabled: true
   quarkus.http.proxy.proxy-address-forwarding: true
   quarkus.http.proxy.enable-forwarded-host: true
   quarkus.http.proxy.enable-forwarded-prefix: false
   quarkus.oidc.application-type: service
-
 # JVM truststore = JDK cacerts + Pepper Root CA (Polaris calls Keycloak on the public URL).
 extraInitContainers:
   - name: truststore
-    image: apache/polaris:1.8.0
+    image: ghcr.io/pepper178/polaris:1.8.0-348f22e   # tag overridden in values/dev (extraInitContainers)
     command: [/bin/bash, -ceu]
     args:
       - |

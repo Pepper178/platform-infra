@@ -15,7 +15,7 @@ spec:
       securityContext: {runAsNonRoot: true, runAsUser: 1001}
       containers:
         - name: config-cli
-          image: adorsys/keycloak-config-cli:6.6.0-26.8.1
+          image: ghcr.io/pepper178/keycloak-config-cli:6.6.0-26.8.1-348f22e
           env:
             - {name: KEYCLOAK_URL, value: "http://keycloak-http.keycloak/auth"}
             - name: KEYCLOAK_USER

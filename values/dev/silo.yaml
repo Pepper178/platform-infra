@@ -2,3 +2,7 @@
 resources:
   requests: {cpu: 100m, memory: 512Mi}
   limits: {memory: 2Gi}
+image:
+  tag: RELEASE.2026-11-12T00-00-00Z-348f22e
+mcImage:
+  tag: RELEASE.2026-11-12T00-00-00Z-348f22e

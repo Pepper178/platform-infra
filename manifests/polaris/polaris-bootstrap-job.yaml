@@ -23,7 +23,7 @@ spec:
       securityContext: {runAsNonRoot: true, runAsUser: 65534}
       containers:
         - name: bootstrap
-          image: python:3.12.16-slim
+          image: ghcr.io/pepper178/python:3.12.16-slim-348f22e
           command: [python, -u, /scripts/polaris-bootstrap.py]
           env:
             - {name: POLARIS_URL, value: "http://polaris.polaris:8181"}
