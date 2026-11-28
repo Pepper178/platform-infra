@@ -1,0 +1,48 @@
+# PostSync: catalog warehouse, namespaces, roles, principals (polaris-bootstrap.py, idempotent).
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: polaris-bootstrap
+  namespace: polaris
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: polaris-bootstrap
+  namespace: polaris
+  annotations:
+    argocd.argoproj.io/hook: PostSync
+    argocd.argoproj.io/hook-delete-policy: BeforeHookCreation
+spec:
+  backoffLimit: 3
+  template:
+    spec:
+      restartPolicy: Never
+      serviceAccountName: polaris-bootstrap
+      automountServiceAccountToken: false
+      securityContext: {runAsNonRoot: true, runAsUser: 65534}
+      containers:
+        - name: bootstrap
+          image: python:3.12.16-slim
+          command: [python, -u, /scripts/polaris-bootstrap.py]
+          env:
+            - {name: POLARIS_URL, value: "http://polaris.polaris:8181/polaris"}
+            - {name: POLARIS_REALM, value: POLARIS}
+            - {name: VAULT_ADDR, value: "http://vault.vault:8200"}
+            - {name: VAULT_ROLE, value: polaris-bootstrap}
+            - name: ROOT_CLIENT_ID
+              valueFrom: {secretKeyRef: {name: polaris-root, key: client_id}}
+            - name: ROOT_CLIENT_SECRET
+              valueFrom: {secretKeyRef: {name: polaris-root, key: client_secret}}
+          volumeMounts:
+            - {name: script, mountPath: /scripts, readOnly: true}
+            - {name: vault-token, mountPath: /var/run/secrets/vault, readOnly: true}
+          resources:
+            requests: {cpu: 50m, memory: 64Mi}
+      volumes:
+        - name: script
+          configMap: {name: polaris-bootstrap-script}
+        - name: vault-token
+          projected:
+            sources:
+              - serviceAccountToken: {path: token, audience: vault, expirationSeconds: 600}
