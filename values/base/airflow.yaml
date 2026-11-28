@@ -50,7 +50,7 @@ config:
   keycloak_auth_manager:
     client_id: airflow
     realm: pepper
-    server_url: https://data-dev.pepper.io/auth
+    server_url: https://data-dev.pepper.io/auth/   # trailing slash: python-keycloak urljoin()s its paths
   logging:
     remote_logging: "True"
     remote_base_log_folder: s3://airflow-logs
