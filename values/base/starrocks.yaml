@@ -29,6 +29,10 @@ starrocks:
       logStorageSize: 2Gi
     configMaps:
       - {name: pepper-ca, mountPath: /pepper-ca/ca.crt, subPath: ca.crt}   # chart renders subPath unquoted; an empty one becomes null
+      # Ranger plugin (task 12): conf/ is on the FE classpath, where the plugin looks for ranger-starrocks-*.xml
+      - {name: ranger-starrocks-audit, mountPath: /opt/starrocks/fe/conf/ranger-starrocks-audit.xml, subPath: ranger-starrocks-audit.xml}
+    secrets:
+      - {name: ranger-starrocks-security, mountPath: /opt/starrocks/fe/conf/ranger-starrocks-security.xml, subPath: ranger-starrocks-security.xml}
     emptyDirs:
       - {name: truststore, mountPath: /truststore}
     # JVM truststore = JDK cacerts + Pepper Root CA (FE calls Keycloak/public URL from task 12 on).
@@ -60,7 +64,9 @@ starrocks:
       run_mode = shared_data
       cloud_native_meta_port = 6090
       enable_load_volume_from_conf = false
-      catalog.access.control = native
+      # Authorization by Apache Ranger (service starrocks_dev, policies in platform-infra .charts/ranger/files/policies).
+      # External catalogs opt in with "catalog.access.control" = "ranger" (starrocks-init).
+      access_control = ranger
   starrocksCnSpec:
     image:
       repository: ghcr.io/pepper178/starrocks-cn

@@ -6,5 +6,7 @@ resources:
 configMapGenerator:
   - name: starrocks-init-script
     files: [starrocks-init.sh]
+  - name: ranger-starrocks-audit        # FE conf/ranger-starrocks-audit.xml (values/base/starrocks.yaml)
+    files: [ranger-starrocks-audit.xml]
 generatorOptions:
   disableNameSuffixHash: true
