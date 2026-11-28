@@ -8,17 +8,20 @@ LOAD_DATE ?= $(shell date +%F)
 # k3s: pinned version; data dir on the large disk (images + local-path PVs live under it).
 K3S_VERSION ?= v1.37.2+k3s1
 K3S_DATA_DIR ?= /data/k3s
+# Every image comes from private GHCR packages; k3s system images too (ghcr.io/pepper178/rancher/...).
+SYSTEM_REGISTRY ?= ghcr.io/pepper178
 export KUBECONFIG ?= /etc/rancher/k3s/k3s.yaml
 
-.PHONY: help cluster ca argocd root vault-init vault-unseal helm-up seed-samples vendor
+.PHONY: help cluster registry ca argocd root vault-init vault-unseal helm-up seed-samples vendor
 
 help:
-	@echo "targets: cluster ca argocd root vault-init vault-unseal helm-up SVC=<svc> seed-samples [LOAD_DATE=yyyy-mm-dd] vendor [SVC=<svc>]"
+	@echo "targets: cluster registry ca argocd root vault-init vault-unseal helm-up SVC=<svc> seed-samples [LOAD_DATE=yyyy-mm-dd] vendor [SVC=<svc>]"
 
-cluster:       ## task 01: install k3s (Traefik disabled). Asks for sudo.
+cluster:       ## task 01: install k3s (Traefik disabled, system images from GHCR). Asks for sudo.
+	@sudo test -f /etc/rancher/k3s/registries.yaml || $(CURDIR)/registry.sh
 	curl -sfL https://get.k3s.io | \
 	  INSTALL_K3S_VERSION="$(K3S_VERSION)" \
-	  INSTALL_K3S_EXEC="--disable=traefik --write-kubeconfig-mode=644 --data-dir=$(K3S_DATA_DIR)" \
+	  INSTALL_K3S_EXEC="--disable=traefik --write-kubeconfig-mode=644 --data-dir=$(K3S_DATA_DIR) --system-default-registry=$(SYSTEM_REGISTRY)" \
 	  sh -
 	@echo "waiting for the node to be Ready..."
 	@for i in $$(seq 1 60); do kubectl get nodes 2>/dev/null | grep -q ' Ready ' && break; sleep 5; done
@@ -27,6 +30,9 @@ cluster:       ## task 01: install k3s (Traefik disabled). Asks for sudo.
 	kubectl get storageclass
 	@echo
 	@echo "kubeconfig: $(KUBECONFIG)  (add 'export KUBECONFIG=$(KUBECONFIG)' to ~/.bashrc)"
+
+registry:      ## node pull credentials for private GHCR (from Vault, else prompt); RESTART_K3S=1 to apply now
+	$(CURDIR)/registry.sh
 
 ca:            ## task 01: create Pepper Root CA in bootstrap/ca/ (idempotent)
 	$(CURDIR)/make-ca.sh
