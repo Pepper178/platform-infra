@@ -28,8 +28,8 @@ cluster:       ## task 01: install k3s (Traefik disabled). Asks for sudo.
 	@echo
 	@echo "kubeconfig: $(KUBECONFIG)  (add 'export KUBECONFIG=$(KUBECONFIG)' to ~/.bashrc)"
 
-ca:            ## task 01: create Pepper Root CA in bootstrap/ca/
-	@echo "ca: not implemented yet (task 01)"; exit 1
+ca:            ## task 01: create Pepper Root CA in bootstrap/ca/ (idempotent)
+	$(CURDIR)/make-ca.sh
 
 argocd:        ## task 02: install ArgoCD from .charts/argo-cd
 	@echo "argocd: not implemented yet (task 02)"; exit 1
