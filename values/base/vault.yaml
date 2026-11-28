@@ -1,0 +1,40 @@
+# Vault: standalone, Raft storage, 1 replica, UI on, injector off. Internal only (no route).
+# Keys checked against .charts/vault/values.yaml (chart 0.34.1).
+global:
+  enabled: true
+
+injector:
+  enabled: false
+
+server:
+  image:
+    tag: "2.0.4"
+  ha:
+    enabled: false
+  standalone:
+    enabled: true
+    config: |-
+      ui = true
+      disable_mlock = true
+
+      listener "tcp" {
+        tls_disable     = 1
+        address         = "[::]:8200"
+        cluster_address = "[::]:8201"
+      }
+
+      storage "raft" {
+        path = "/vault/data"
+      }
+
+      service_registration "kubernetes" {}
+  dataStorage:
+    enabled: true
+    size: 5Gi
+    storageClass: local-path
+  auditStorage:
+    enabled: false
+
+ui:
+  enabled: true
+  serviceType: ClusterIP
