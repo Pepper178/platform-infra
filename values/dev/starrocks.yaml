@@ -10,13 +10,13 @@ starrocks:
         tag: "" # per-component tags below
   starrocksFESpec:
     image:
-      tag: 4.1.8-5e5216b
+      tag: 4.1.8-1e8e6de
     resources:
       requests: {cpu: 1, memory: 3Gi}
       limits: {cpu: 4, memory: 4Gi}
     initContainers:
       - name: truststore
-        image: ghcr.io/pepper178/starrocks:4.1.8-5e5216b # tag set in values/dev
+        image: ghcr.io/pepper178/starrocks:4.1.8-1e8e6de # tag set in values/dev
         command: [/bin/bash, -ceu]
         args:
           - |
@@ -29,7 +29,7 @@ starrocks:
           - {name: pepper-ca, mountPath: /pepper-ca}
   starrocksCnSpec:
     image:
-      tag: 4.1.8-348f22e
+      tag: 4.1.8-1e8e6de
     resources:
       requests: {cpu: 2, memory: 8Gi}
       limits: {cpu: 6, memory: 10Gi}
