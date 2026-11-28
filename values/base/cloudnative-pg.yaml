@@ -1,0 +1,4 @@
+# CloudNativePG operator. Keys checked against .charts/cloudnative-pg/values.yaml (chart 0.29.2, operator 1.30.2).
+replicaCount: 1
+crds:
+  create: true
