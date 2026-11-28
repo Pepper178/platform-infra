@@ -1,0 +1,40 @@
+# ArgoCD. Keys checked against .charts/argo-cd/values.yaml (chart 10.20.0, app v3.6.3).
+# Helm release name is `argocd` (make argocd + apps/dev/argo-cd.yaml), so objects are argocd-server etc.
+global:
+  domain: data-dev.pepper.io
+
+configs:
+  params:
+    server.insecure: true         # TLS ends at Traefik
+    server.rootpath: /argocd
+    server.basehref: /argocd
+  cm:
+    url: https://data-dev.pepper.io/argocd
+    # Health for child Applications, so app-of-apps sync waves wait on child health.
+    resource.customizations.health.argoproj.io_Application: |
+      hs = {}
+      hs.status = "Progressing"
+      hs.message = ""
+      if obj.status ~= nil then
+        if obj.status.health ~= nil then
+          hs.status = obj.status.health.status
+          if obj.status.health.message ~= nil then
+            hs.message = obj.status.health.message
+          end
+        end
+      end
+      return hs
+
+# HA off, Dex off (SSO via Keycloak OIDC in task 05).
+redis-ha:
+  enabled: false
+dex:
+  enabled: false
+controller:
+  replicas: 1
+server:
+  replicas: 1
+repoServer:
+  replicas: 1
+applicationSet:
+  replicas: 1
