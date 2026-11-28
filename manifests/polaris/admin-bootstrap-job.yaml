@@ -36,7 +36,7 @@ spec:
               echo "polaris-admin-bootstrap: FAILED (exit $rc)"; exit $rc
           env:
             - {name: polaris.persistence.type, value: relational-jdbc}
-            - {name: quarkus.datasource.jdbc.additional-jdbc-properties.currentSchema, value: POLARIS_SCHEMA}
+            - {name: quarkus.datasource.jdbc.additional-jdbc-properties.currentSchema, value: polaris_schema}
             - name: quarkus.datasource.username
               valueFrom: {secretKeyRef: {name: polaris-db, key: username}}
             - name: quarkus.datasource.password

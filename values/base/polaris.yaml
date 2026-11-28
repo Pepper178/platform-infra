@@ -7,6 +7,8 @@ image:
 persistence:
   type: relational-jdbc
   relationalJdbc:
+    additionalProperties:
+      currentSchema: polaris_schema   # created by the CNPG Database CR (manifests/postgres/databases.yaml)
     secret:
       name: polaris-db          # username/password/jdbcUrl, from platform/db/polaris
       username: username

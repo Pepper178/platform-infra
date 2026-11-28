@@ -21,6 +21,8 @@ spec:
   owner: polaris
   ensure: present
   databaseReclaimPolicy: retain
+  schemas:
+    - {name: polaris_schema, owner: polaris, ensure: present}   # Polaris JDBC currentSchema (it does not create it)
 ---
 apiVersion: postgresql.cnpg.io/v1
 kind: Database
