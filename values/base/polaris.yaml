@@ -1,5 +1,6 @@
 # Apache Polaris 1.8.0. Keys checked against .charts/polaris/values.yaml (chart 1.8.0).
-# REST: http://polaris.polaris:8181/polaris/api/... ; public https://data-dev.pepper.io/polaris (no strip).
+# REST: http://polaris.polaris:8181/api/... ; public https://data-dev.pepper.io/polaris (Traefik strips /polaris:
+# quarkus.http.root-path is fixed at image build time, so Polaris has no runtime base-path setting).
 image:
   repository: apache/polaris
   tag: "1.8.0"
@@ -55,7 +56,6 @@ oidc:
       - {regex: "^analysts$",        replacement: "PRINCIPAL_ROLE:reader_ro"}
 
 advancedConfig:
-  quarkus.http.root-path: /polaris
   quarkus.http.access-log.enabled: true
   quarkus.http.proxy.proxy-address-forwarding: true
   quarkus.http.proxy.enable-forwarded-host: true

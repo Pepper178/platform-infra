@@ -26,7 +26,7 @@ spec:
           image: python:3.12.16-slim
           command: [python, -u, /scripts/polaris-bootstrap.py]
           env:
-            - {name: POLARIS_URL, value: "http://polaris.polaris:8181/polaris"}
+            - {name: POLARIS_URL, value: "http://polaris.polaris:8181"}
             - {name: POLARIS_REALM, value: POLARIS}
             - {name: VAULT_ADDR, value: "http://vault.vault:8200"}
             - {name: VAULT_ROLE, value: polaris-bootstrap}
