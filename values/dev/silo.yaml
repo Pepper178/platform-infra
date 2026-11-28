@@ -1,0 +1,4 @@
+# Dev overrides for Silo.
+resources:
+  requests: {cpu: 100m, memory: 512Mi}
+  limits: {memory: 2Gi}
