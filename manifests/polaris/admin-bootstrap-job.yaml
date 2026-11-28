@@ -1,0 +1,50 @@
+# PreSync: bootstrap realm POLARIS (schema + root principal) with the Polaris admin tool.
+# Skips cleanly when the realm is already bootstrapped. Root credentials go via a file, never argv.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: polaris-admin-bootstrap
+  namespace: polaris
+  annotations:
+    argocd.argoproj.io/hook: PreSync
+    argocd.argoproj.io/hook-delete-policy: BeforeHookCreation
+spec:
+  backoffLimit: 3
+  template:
+    spec:
+      restartPolicy: Never
+      containers:
+        - name: admin-tool
+          image: apache/polaris-admin-tool:1.8.0
+          command: [/bin/bash, -ceu]
+          args:
+            - |
+              umask 077
+              printf 'POLARIS,%s,%s\n' "$ROOT_CLIENT_ID" "$ROOT_CLIENT_SECRET" > /tmp/root-credentials
+              unset ROOT_CLIENT_SECRET
+              # NetworkPolicy start-up delay: wait until Postgres accepts TCP.
+              for i in $(seq 1 30); do (echo > /dev/tcp/platform-pg-rw.platform-db/5432) 2>/dev/null && break; sleep 2; done
+              set +e
+              /opt/jboss/container/java/run/run-java.sh bootstrap -r POLARIS -f /tmp/root-credentials > /tmp/out 2>&1
+              rc=$?
+              set -e
+              rm -f /tmp/root-credentials
+              grep -vE 'client_secret|clientSecret' /tmp/out | grep -vE '^INFO (exec|running)' || true
+              if [ $rc -eq 0 ]; then echo "polaris-admin-bootstrap: realm POLARIS bootstrapped"; exit 0; fi
+              if grep -qiE 'already (been )?bootstrapped' /tmp/out; then echo "polaris-admin-bootstrap: realm POLARIS already bootstrapped, skipping"; exit 0; fi
+              echo "polaris-admin-bootstrap: FAILED (exit $rc)"; exit $rc
+          env:
+            - {name: polaris.persistence.type, value: relational-jdbc}
+            - {name: quarkus.datasource.jdbc.additional-jdbc-properties.currentSchema, value: POLARIS_SCHEMA}
+            - name: quarkus.datasource.username
+              valueFrom: {secretKeyRef: {name: polaris-db, key: username}}
+            - name: quarkus.datasource.password
+              valueFrom: {secretKeyRef: {name: polaris-db, key: password}}
+            - name: quarkus.datasource.jdbc.url
+              valueFrom: {secretKeyRef: {name: polaris-db, key: jdbcUrl}}
+            - name: ROOT_CLIENT_ID
+              valueFrom: {secretKeyRef: {name: polaris-root, key: client_id}}
+            - name: ROOT_CLIENT_SECRET
+              valueFrom: {secretKeyRef: {name: polaris-root, key: client_secret}}
+          resources:
+            requests: {cpu: 100m, memory: 256Mi}
