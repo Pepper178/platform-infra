@@ -26,7 +26,7 @@ starrocks:
       storageSize: 10Gi
       logStorageSize: 2Gi
     configMaps:
-      - {name: pepper-ca, mountPath: /pepper-ca, subPath: ""}   # chart renders null otherwise (CRD wants a string)
+      - {name: pepper-ca, mountPath: /pepper-ca/ca.crt, subPath: ca.crt}   # chart renders subPath unquoted; an empty one becomes null
     emptyDirs:
       - {name: truststore, mountPath: /truststore}
     # JVM truststore = JDK cacerts + Pepper Root CA (FE calls Keycloak/public URL from task 12 on).
@@ -42,7 +42,7 @@ starrocks:
               -file /pepper-ca/ca.crt -keystore /truststore/cacerts -storepass changeit
         volumeMounts:
           - {name: truststore, mountPath: /truststore}
-          - {name: pepper-ca, mountPath: /pepper-ca, subPath: ""}   # chart renders null otherwise (CRD wants a string)
+          - {name: pepper-ca, mountPath: /pepper-ca/ca.crt, subPath: ca.crt}   # chart renders subPath unquoted; an empty one becomes null
     config: |
       LOG_DIR = ${STARROCKS_HOME}/log
       DATE = "$(date +%Y%m%d-%H%M%S)"
