@@ -10,6 +10,7 @@ configs:
     server.basehref: /argocd
   cm:
     url: https://data-dev.pepper.io/argocd
+    admin.enabled: false          # SSO only (Keycloak); break-glass = re-enable here or kubectl
     # SSO via Keycloak realm pepper (task 05). rootCA = Pepper Root CA (public certificate).
     oidc.config: |
       name: Keycloak
