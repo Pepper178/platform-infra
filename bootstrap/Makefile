@@ -37,11 +37,11 @@ argocd:        ## task 02: install ArgoCD from .charts/argo-cd + read-only repo 
 root:          ## task 02: apply the app-of-apps root Application
 	kubectl apply -f $(ROOT)/apps/dev/root.yaml
 
-vault-init:    ## task 03: init/unseal Vault, write all secrets (idempotent)
-	@echo "vault-init: not implemented yet (task 03)"; exit 1
+vault-init:    ## task 03: init/unseal Vault, write all secrets (idempotent; prompts for the GHCR token)
+	$(CURDIR)/vault-init.sh
 
 vault-unseal:  ## task 03: unseal Vault from bootstrap/.vault-keys.json
-	@echo "vault-unseal: not implemented yet (task 03)"; exit 1
+	$(CURDIR)/vault-unseal.sh
 
 seed-samples:  ## task 09: load Olist sample data
 	@echo "seed-samples: not implemented yet (task 09)"; exit 1
