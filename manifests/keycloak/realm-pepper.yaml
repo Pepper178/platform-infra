@@ -16,7 +16,7 @@ groups:
     attributes: {policy: [consoleAdmin]}   # Silo console policy (claim `policy` on client silo)
   - name: data-engineers
     attributes: {policy: [readwrite]}
-  - name: analysts
+  - name: analysts-renamed
 
 clientScopes:
   - name: groups
