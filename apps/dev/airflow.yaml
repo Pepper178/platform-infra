@@ -1,0 +1,22 @@
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: airflow
+  namespace: argocd
+  annotations: {argocd.argoproj.io/sync-wave: "60"}
+spec:
+  project: default
+  destination: {server: https://kubernetes.default.svc, namespace: airflow}
+  sources:
+    - repoURL: git@github.com:Pepper178/platform-infra.git
+      targetRevision: main
+      path: .charts/airflow
+      helm:
+        releaseName: airflow
+        valueFiles: [$values/values/base/airflow.yaml, $values/values/dev/airflow.yaml]
+    - repoURL: git@github.com:Pepper178/platform-infra.git
+      targetRevision: main
+      ref: values
+  syncPolicy:
+    automated: {prune: true, selfHeal: true}
+    syncOptions: [CreateNamespace=true, ServerSideApply=true]
