@@ -83,8 +83,8 @@ SET DEFAULT ROLE dbt_rw TO 'dbt'@'%';
 -- analysts: curated layers only
 GRANT USAGE ON CATALOG warehouse TO ROLE analyst_ro;
 SET CATALOG warehouse;
-GRANT SELECT ON ALL TABLES IN DATABASE cube TO ROLE analyst_ro;
-GRANT SELECT ON ALL TABLES IN DATABASE rpt TO ROLE analyst_ro;
+GRANT SELECT ON ALL TABLES IN DATABASE \`cube\` TO ROLE analyst_ro;   -- `cube` is a reserved word
+GRANT SELECT ON ALL TABLES IN DATABASE \`rpt\` TO ROLE analyst_ro;
 SET CATALOG default_catalog;
 SQL
 log "storage volume, users, roles, catalog warehouse: OK"
