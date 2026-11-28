@@ -1,0 +1,81 @@
+# StarRocks shared-data (kube-starrocks 1.11.8: operator + StarRocksCluster). Keys checked against
+# .charts/starrocks/values.yaml and charts/starrocks/values.yaml. FE x1 + CN x1, data on s3://starrocks-data (Silo).
+# The default storage volume, users, roles and the `warehouse` catalog are created by starrocks-init (manifests/starrocks).
+operator:
+  timeZone: UTC
+  starrocksOperator:
+    image:
+      repository: ghcr.io/pepper178/starrocks-operator
+    imagePullPolicy: IfNotPresent
+
+starrocks:
+  timeZone: UTC
+  initPassword:
+    enabled: false           # root password is set by starrocks-init (PostSync, idempotent)
+  starrocksCluster:
+    name: starrocks          # -> Service starrocks-fe-service
+    enabledBe: false
+    enabledCn: true
+  starrocksFESpec:
+    replicas: 1
+    image:
+      repository: ghcr.io/pepper178/starrocks   # custom: FE + Postgres JDBC driver (platform-images/starrocks)
+    storageSpec:
+      name: fe
+      storageClassName: local-path
+      storageSize: 10Gi
+      logStorageSize: 2Gi
+    configMaps:
+      - {name: pepper-ca, mountPath: /pepper-ca}
+    emptyDirs:
+      - {name: truststore, mountPath: /truststore}
+    # JVM truststore = JDK cacerts + Pepper Root CA (FE calls Keycloak/public URL from task 12 on).
+    initContainers:
+      - name: truststore
+        image: ghcr.io/pepper178/starrocks:CHANGEME   # tag set in values/dev
+        command: [/bin/bash, -ceu]
+        args:
+          - |
+            cp -L "$JAVA_HOME/lib/security/cacerts" /truststore/cacerts
+            chmod u+w /truststore/cacerts
+            keytool -importcert -noprompt -trustcacerts -alias pepper-root-ca \
+              -file /pepper-ca/ca.crt -keystore /truststore/cacerts -storepass changeit
+        volumeMounts:
+          - {name: truststore, mountPath: /truststore}
+          - {name: pepper-ca, mountPath: /pepper-ca}
+    config: |
+      LOG_DIR = ${STARROCKS_HOME}/log
+      DATE = "$(date +%Y%m%d-%H%M%S)"
+      JAVA_OPTS="-Dlog4j2.formatMsgNoLookups=true -Xmx2560m -XX:+UseG1GC -Xlog:gc*:${LOG_DIR}/fe.gc.log.$DATE:time -Djavax.net.ssl.trustStore=/truststore/cacerts -Djavax.net.ssl.trustStorePassword=changeit"
+      http_port = 8030
+      rpc_port = 9020
+      query_port = 9030
+      edit_log_port = 9010
+      mysql_service_nio_enabled = true
+      sys_log_level = INFO
+      min_graceful_exit_time_second = 25
+      # shared-data: storage volume comes from SQL (starrocks-init), not from this file (no keys in Git)
+      run_mode = shared_data
+      cloud_native_meta_port = 6090
+      enable_load_volume_from_conf = false
+      catalog.access.control = native
+  starrocksCnSpec:
+    image:
+      repository: ghcr.io/pepper178/starrocks-cn
+    storageSpec:
+      name: cn
+      storageClassName: local-path
+      storageSize: 50Gi        # local data cache for s3://starrocks-data
+      logStorageSize: 5Gi
+    # cn_entrypoint registers the CN with `mysql -u root`; mysql reads MYSQL_PWD. It retries until
+    # starrocks-init has set the root password.
+    cnEnvVars:
+      - name: MYSQL_PWD
+        valueFrom: {secretKeyRef: {name: starrocks-root, key: password}}
+    config: |
+      sys_log_level = INFO
+      thrift_port = 9060
+      webserver_port = 8040
+      heartbeat_service_port = 9050
+      brpc_port = 8060
+      starlet_port = 9070
