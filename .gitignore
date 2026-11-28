@@ -1,0 +1,7 @@
+# Secrets and generated material: never commit
+bootstrap/.vault-keys.json
+bootstrap/ca/
+samples/.data/
+*.tgz
+# CI scratch
+.rendered/
