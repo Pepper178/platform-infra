@@ -92,9 +92,35 @@ CREATE EXTERNAL CATALOG IF NOT EXISTS raw_olist
     "driver_class" = "org.postgresql.Driver"
   );
 
+CREATE DATABASE IF NOT EXISTS raw_ldz;
+
+-- dbt reads the raw layer
+GRANT USAGE ON CATALOG raw_olist TO ROLE dbt_rw;
+SET CATALOG raw_olist;
+GRANT SELECT ON ALL TABLES IN ALL DATABASES TO ROLE dbt_rw;
+SET CATALOG default_catalog;
+
+-- analysts: curated layers only
+GRANT USAGE ON CATALOG warehouse TO ROLE analyst_ro;
+SET CATALOG warehouse;
+GRANT SELECT ON ALL TABLES IN DATABASE \`cube\` TO ROLE analyst_ro;   -- cube is a reserved word in StarRocks
+GRANT SELECT ON ALL TABLES IN DATABASE \`rpt\` TO ROLE analyst_ro;
+SET CATALOG default_catalog;
+SQL
+log "storage volume, users, roles, catalogs warehouse + raw_olist, database raw_ldz: OK"
+
+# 5. raw_ldz views over the landing zone. StarRocks validates a FILES() view against the files, so the views
+#    can only be created once data has landed (make seed-samples re-syncs this Job after each load).
+ldz_files() { # <s3 glob> -> number of matching files (0 when none or not listable)
+  printf '%s\n' "SELECT count(*) FROM FILES(\"path\" = \"$1\", \"list_files_only\" = \"true\", \"aws.s3.endpoint\" = \"http://silo.storage:9000\", \"aws.s3.enable_path_style_access\" = \"true\", \"aws.s3.region\" = \"us-east-1\", \"aws.s3.access_key\" = \"${LDZ_ACCESS_KEY}\", \"aws.s3.secret_key\" = \"${LDZ_SECRET_KEY}\");" \
+    | sql 2>/dev/null | tail -1 | grep -E '^[0-9]+$' || echo 0
+}
+mql_files="$(ldz_files 's3://ldz/olist_marketing/marketing_qualified_leads/*/*.csv')"
+deal_files="$(ldz_files 's3://ldz/olist_marketing/closed_deals/*/*.csv')"
+if [ "$mql_files" -gt 0 ] && [ "$deal_files" -gt 0 ]; then
+  sql <<SQL
 -- raw_ldz: views over FILES() on s3://ldz (ldz-reader). FILES() does not name CSV columns from the header
 -- on StarRocks 4.1.8 (they come back as \$1..\$n), so every column is aliased and lightly typed here.
-CREATE DATABASE IF NOT EXISTS raw_ldz;
 CREATE OR REPLACE VIEW raw_ldz.olist_mql
   COMMENT "Olist marketing qualified leads (ldz/olist_marketing/marketing_qualified_leads, one folder per load_date)"
 AS SELECT
@@ -132,20 +158,12 @@ FROM FILES(
   "aws.s3.endpoint" = "http://silo.storage:9000", "aws.s3.enable_path_style_access" = "true", "aws.s3.region" = "us-east-1",
   "aws.s3.access_key" = "${LDZ_ACCESS_KEY}", "aws.s3.secret_key" = "${LDZ_SECRET_KEY}");
 
--- dbt reads the raw layer
-GRANT USAGE ON CATALOG raw_olist TO ROLE dbt_rw;
-SET CATALOG raw_olist;
-GRANT SELECT ON ALL TABLES IN ALL DATABASES TO ROLE dbt_rw;
-SET CATALOG default_catalog;
 GRANT SELECT ON ALL VIEWS IN DATABASE raw_ldz TO ROLE dbt_rw;
-
--- analysts: curated layers only
-GRANT USAGE ON CATALOG warehouse TO ROLE analyst_ro;
-SET CATALOG warehouse;
-GRANT SELECT ON ALL TABLES IN DATABASE \`cube\` TO ROLE analyst_ro;   -- cube is a reserved word in StarRocks
-GRANT SELECT ON ALL TABLES IN DATABASE \`rpt\` TO ROLE analyst_ro;
-SET CATALOG default_catalog;
 SQL
-log "storage volume, users, roles, catalogs warehouse + raw_olist, database raw_ldz: OK"
+  log "raw_ldz views: OK (${mql_files} MQL file(s), ${deal_files} closed-deal file(s))"
+else
+  log "WARN raw_ldz views skipped: no landed files yet (MQL=${mql_files}, deals=${deal_files}); run make seed-samples"
+fi
+
 sql -e 'SHOW CATALOGS' | awk '{print "  catalog: " $1}'
 log "done"
