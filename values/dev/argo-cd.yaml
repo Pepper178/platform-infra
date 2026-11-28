@@ -5,3 +5,9 @@ controller:
 repoServer:
   resources:
     requests: {cpu: 100m, memory: 256Mi}
+global:
+  image:
+    tag: v3.6.3-348f22e
+redis:
+  image:
+    tag: 8.6.4-alpine-348f22e

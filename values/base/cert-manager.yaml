@@ -2,3 +2,14 @@
 crds:
   enabled: true
   keep: true
+image:
+  repository: ghcr.io/pepper178/cert-manager-controller
+webhook:
+  image:
+    repository: ghcr.io/pepper178/cert-manager-webhook
+cainjector:
+  image:
+    repository: ghcr.io/pepper178/cert-manager-cainjector
+startupapicheck:
+  image:
+    repository: ghcr.io/pepper178/cert-manager-startupapicheck

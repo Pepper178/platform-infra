@@ -39,13 +39,13 @@ spec:
             - {name: work, emptyDir: {}}
           initContainers:
             - name: mc
-              image: pgsty/mc:RELEASE.2026-11-12T00-00-00Z
+              image: ghcr.io/pepper178/mc:RELEASE.2026-11-12T00-00-00Z-348f22e
               command: [/usr/bin/cp, /usr/bin/mc, /tools/mc]
               securityContext: {runAsUser: 26}
               volumeMounts: [{name: tools, mountPath: /tools}]
           containers:
             - name: dump
-              image: ghcr.io/cloudnative-pg/postgresql:17.12-standard-trixie
+              image: ghcr.io/pepper178/postgresql:17.12-standard-trixie-348f22e
               env:
                 - {name: PGHOST, value: platform-pg-rw}
                 - {name: PGSSLMODE, value: require}

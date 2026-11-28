@@ -2,3 +2,8 @@
 resources:
   requests: {cpu: 250m, memory: 768Mi}
   limits: {memory: 1536Mi}
+image:
+  tag: 26.8.1-348f22e
+dbchecker:
+  image:
+    tag: 1.37-348f22e

@@ -7,3 +7,4 @@ cluster:
     parameters:
       max_connections: "200"
       shared_buffers: 256MB
+  imageName: ghcr.io/pepper178/postgresql:17.12-standard-trixie-348f22e

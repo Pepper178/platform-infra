@@ -4,6 +4,10 @@ crds:
   enabled: true
 app:
   trust:
-    namespace: cert-manager   # where Secret pepper-root-ca lives
+    namespace: cert-manager # where Secret pepper-root-ca lives
 secretTargets:
+  enabled: false
+image:
+  repository: ghcr.io/pepper178/trust-manager
+defaultPackage:
   enabled: false

@@ -2,15 +2,16 @@
 # Helm release name is `argocd` (make argocd + apps/dev/argo-cd.yaml), so objects are argocd-server etc.
 global:
   domain: data-dev.pepper.io
-
+  image:
+    repository: ghcr.io/pepper178/argocd
 configs:
   params:
-    server.insecure: true         # TLS ends at Traefik
+    server.insecure: true # TLS ends at Traefik
     server.rootpath: /argocd
     server.basehref: /argocd
   cm:
     url: https://data-dev.pepper.io/argocd
-    admin.enabled: false          # SSO only (Keycloak); break-glass = re-enable here or kubectl
+    admin.enabled: false # SSO only (Keycloak); break-glass = re-enable here or kubectl
     # SSO via Keycloak realm pepper (task 05). rootCA = Pepper Root CA (public certificate).
     oidc.config: |
       name: Keycloak
@@ -64,14 +65,12 @@ configs:
         end
       end
       return hs
-
   rbac:
-    policy.default: ""            # no access unless a group below matches
+    policy.default: "" # no access unless a group below matches
     scopes: "[groups]"
     policy.csv: |
       g, platform-admins, role:admin
       g, data-engineers, role:readonly
-
 # HA off, Dex off (SSO via Keycloak OIDC in task 05).
 redis-ha:
   enabled: false
@@ -85,3 +84,6 @@ repoServer:
   replicas: 1
 applicationSet:
   replicas: 1
+redis:
+  image:
+    repository: ghcr.io/pepper178/redis

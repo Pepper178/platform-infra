@@ -1,3 +1,9 @@
 # Dev overrides for the CNPG operator.
 resources:
   requests: {cpu: 50m, memory: 128Mi}
+image:
+  tag: 1.30.2-348f22e
+config:
+  data:
+    POSTGRES_IMAGE_NAME: ghcr.io/pepper178/postgresql:17.12-standard-trixie-348f22e
+    PGBOUNCER_IMAGE_NAME: ghcr.io/pepper178/pgbouncer:1.26.1-348f22e
