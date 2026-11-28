@@ -1,0 +1,18 @@
+# Dev overrides + image tags for Airflow.
+images:
+  airflow:
+    tag: 3.2.2-229591a
+  gitSync:
+    tag: v4.4.2-348f22e
+scheduler:
+  resources:
+    requests: {cpu: 250m, memory: 768Mi}
+apiServer:
+  resources:
+    requests: {cpu: 250m, memory: 768Mi}
+dagProcessor:
+  resources:
+    requests: {cpu: 250m, memory: 768Mi}
+triggerer:
+  resources:
+    requests: {cpu: 100m, memory: 512Mi}
