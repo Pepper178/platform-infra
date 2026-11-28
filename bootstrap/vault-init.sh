@@ -133,7 +133,7 @@ fi
 # ---------------------------------------------------------------- 7. policies + kubernetes roles
 # Each namespace reads platform/<ns>/* plus the shared paths below, plus the GHCR pull secret.
 declare -A SHARED=(
-  [platform-db]="db/*"
+  [platform-db]="db/* silo/airflow"   # silo/airflow: pg-dump-nightly writes to dbt-artifacts
   [airflow]="db/airflow starrocks/dbt silo/airflow keycloak/clients/airflow"
   [polaris]="db/polaris silo/polaris keycloak/clients/polaris"
   [starrocks]="polaris/starrocks silo/starrocks silo/ldz-reader db/raw_reader ranger/plugins keycloak/clients/starrocks"
