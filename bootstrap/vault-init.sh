@@ -28,12 +28,13 @@ vexec() { kubectl exec -i -n "$VNS" "$VPOD" -- "$@"; }
 vsh() { { printf 'set -e\nexport VAULT_TOKEN=%s\n' "$ROOT_TOKEN"; cat; } | vexec sh -s; }
 vstatus() { vexec vault status -format=json 2>/dev/null || true; }
 
-kv_exists() { printf 'vault kv metadata get -mount=platform %s >/dev/null 2>&1\n' "$1" | vsh; }
+kv_exists() { printf 'vault kv metadata get -mount=platform %s >/dev/null 2>&1\n' "$1" | vsh 2>/dev/null; }
 
 # kv_put_new <path> <json-on-stdin>: write only if the path does not exist yet.
 kv_put_new() {
   local path="$1" json
   json="$(cat)"
+  [[ -n "$json" ]] || die "no data for platform/$path"
   if kv_exists "$path"; then log "keep    platform/$path"; return; fi
   printf "vault kv put -mount=platform %s - >/dev/null <<'__JSON__'\n%s\n__JSON__\n" "$path" "$json" | vsh
   log "created platform/$path"
@@ -111,7 +112,7 @@ if kv_exists airflow/git-sync; then log "keep    platform/airflow/git-sync"; els
   done
   gh repo deploy-key add "$tmp/key.pub" -R "$DAGS_REPO" --title "$GIT_SYNC_KEY_TITLE" >/dev/null
   KH="$(gh api meta -q '.ssh_keys[]' | sed 's/^/github.com /')"
-  K="$(cat "$tmp/key")" j gitSshKey=K known_hosts=KH | kv_put_new airflow/git-sync
+  KH="$KH" K="$(cat "$tmp/key")" j gitSshKey=K known_hosts=KH | kv_put_new airflow/git-sync
 fi
 
 # ---------------------------------------------------------------- 6. GHCR pull token (prompt)
@@ -149,7 +150,7 @@ for ns in "${!SHARED[@]}"; do
     for p in ${SHARED[$ns]}; do printf 'path "platform/data/%s" { capabilities = ["read"] }\n' "$p"; done
   } > "/dev/shm/vault-policy-$ns.hcl"
   { printf "vault policy write %s - >/dev/null <<'__HCL__'\n" "$ns"; cat "/dev/shm/vault-policy-$ns.hcl"; printf '__HCL__\n'
-    printf 'vault write auth/kubernetes/role/%s bound_service_account_names=vault-auth bound_service_account_namespaces=%s policies=%s ttl=1h >/dev/null\n' "$ns" "$ns" "$ns"
+    printf 'vault write auth/kubernetes/role/%s bound_service_account_names=vault-auth bound_service_account_namespaces=%s policies=%s audience=vault ttl=1h >/dev/null\n' "$ns" "$ns" "$ns"
   } | vsh
   rm -f "/dev/shm/vault-policy-$ns.hcl"
   log "policy+role $ns"
