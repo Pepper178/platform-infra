@@ -56,8 +56,27 @@ SET DEFAULT ROLE NONE TO 'dbt'@'%';
 DROP ROLE IF EXISTS dbt_rw;       -- native roles from before Ranger (task 08..11)
 DROP ROLE IF EXISTS analyst_ro;
 
-CREATE EXTERNAL CATALOG IF NOT EXISTS warehouse
-  COMMENT "Iceberg via Apache Polaris (catalog warehouse)"
+CREATE DATABASE IF NOT EXISTS raw_ldz;
+SQL
+log "storage volume, users, database raw_ldz: OK"
+
+# 5. external catalogs (Ranger-authorized). Never ALTER CATALOG: StarRocks 4.1.8 writes every catalog property,
+#    secrets included, in plain text to fe.log on ALTER (and again on every journal replay). CREATE/DROP do not.
+#    The COMMENT carries a fingerprint of the credentials; when it changes (rotation), the catalog is recreated.
+catalog() { # <name> <fingerprint> <CREATE statement>
+  local name="$1" fp="$2" ddl="$3" comment
+  comment="$(sql -e 'SHOW CATALOGS' | awk -F'\t' -v n="$name" '$1==n {print $3}')"
+  if [[ "$comment" == *"[cfg $fp]"* ]]; then log "catalog $name: up to date"; return; fi
+  [[ -n "$comment" ]] && { sql -e "DROP CATALOG $name"; log "catalog $name: credentials or settings changed, recreating"; }
+  printf '%s\n' "$ddl" | sql
+  log "catalog $name: created"
+}
+fpr() { printf '%s|' "$@" | sha256sum | cut -c1-12; }   # not reversible; bump the "v" when the DDL changes
+
+fp="$(fpr v1 "$POLARIS_CLIENT_ID" "$POLARIS_CLIENT_SECRET" "$SILO_ACCESS_KEY" "$SILO_SECRET_KEY")"
+catalog warehouse "$fp" "$(cat <<SQL
+CREATE EXTERNAL CATALOG warehouse
+  COMMENT "Iceberg via Apache Polaris (catalog warehouse) [cfg ${fp}]"
   PROPERTIES (
     "type" = "iceberg",
     "iceberg.catalog.type" = "rest",
@@ -74,11 +93,14 @@ CREATE EXTERNAL CATALOG IF NOT EXISTS warehouse
     "aws.s3.access_key" = "${SILO_ACCESS_KEY}",
     "aws.s3.secret_key" = "${SILO_SECRET_KEY}"
   );
-ALTER CATALOG warehouse SET ("catalog.access.control" = "ranger");   -- catalogs created before task 12
+SQL
+)"
 
--- raw_olist: Postgres sample_olist, read-only role raw_reader (driver baked into FE and CN images)
-CREATE EXTERNAL CATALOG IF NOT EXISTS raw_olist
-  COMMENT "Postgres sample_olist (JDBC, read-only)"
+# raw_olist: Postgres sample_olist, read-only role raw_reader (driver baked into FE and CN images)
+fp="$(fpr v1 "$RAW_READER_PASSWORD")"
+catalog raw_olist "$fp" "$(cat <<SQL
+CREATE EXTERNAL CATALOG raw_olist
+  COMMENT "Postgres sample_olist (JDBC, read-only) [cfg ${fp}]"
   PROPERTIES (
     "type" = "jdbc",
     "user" = "raw_reader",
@@ -88,13 +110,10 @@ CREATE EXTERNAL CATALOG IF NOT EXISTS raw_olist
     "driver_class" = "org.postgresql.Driver",
     "catalog.access.control" = "ranger"
   );
-ALTER CATALOG raw_olist SET ("catalog.access.control" = "ranger");
-
-CREATE DATABASE IF NOT EXISTS raw_ldz;
 SQL
-log "storage volume, users, catalogs warehouse + raw_olist (Ranger), database raw_ldz: OK"
+)"
 
-# 5. Keycloak logins (fe.conf authentication_chain = native,keycloak_jwt,keycloak). Users log in with their
+# 6. Keycloak logins (fe.conf authentication_chain = native,keycloak_jwt,keycloak). Users log in with their
 #    Keycloak username; Ranger decides what they may do (groups from ranger-usersync). root and dbt stay native.
 KC_ISSUER="https://data-dev.pepper.io/auth/realms/pepper"; KC_OIDC="$KC_ISSUER/protocol/openid-connect"
 integration() { # <name> <properties...>: CREATE, or ALTER ... SET when it exists (type cannot change)
@@ -110,7 +129,7 @@ integration keycloak_jwt "\"type\" = \"authentication_jwt\", \"jwks_url\" = \"$K
 integration keycloak "\"type\" = \"authentication_oauth2\", \"auth_server_url\" = \"$KC_OIDC/auth\", \"token_server_url\" = \"$KC_OIDC/token\", \"client_id\" = \"starrocks\", \"client_secret\" = \"$KC_CLIENT_SECRET\", \"redirect_url\" = \"https://data-dev.pepper.io/starrocks/api/oauth2\", \"jwks_url\" = \"$KC_OIDC/certs\", \"principal_field\" = \"preferred_username\", \"required_issuer\" = \"$KC_ISSUER\", \"required_audience\" = \"starrocks\", \"comment\" = \"Keycloak realm pepper: OAuth2 authorization code\""
 log "security integrations keycloak_jwt, keycloak: OK"
 
-# 6. raw_ldz views over the landing zone. StarRocks validates a FILES() view against the files, so the views
+# 7. raw_ldz views over the landing zone. StarRocks validates a FILES() view against the files, so the views
 #    can only be created once data has landed (make seed-samples re-syncs this Job after each load).
 ldz_files() { # <s3 glob> -> number of matching files (0 when none or not listable)
   printf '%s\n' "SELECT count(*) FROM FILES(\"path\" = \"$1\", \"list_files_only\" = \"true\", \"aws.s3.endpoint\" = \"http://silo.storage:9000\", \"aws.s3.enable_path_style_access\" = \"true\", \"aws.s3.region\" = \"us-east-1\", \"aws.s3.access_key\" = \"${LDZ_ACCESS_KEY}\", \"aws.s3.secret_key\" = \"${LDZ_SECRET_KEY}\");" \
