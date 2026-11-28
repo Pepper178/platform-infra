@@ -13,4 +13,5 @@ spec:
     path: manifests/keycloak
   syncPolicy:
     automated: {prune: true, selfHeal: true}
+    retry: {limit: 10, backoff: {duration: 30s, factor: 2, maxDuration: 5m}}
     syncOptions: [ServerSideApply=true]
