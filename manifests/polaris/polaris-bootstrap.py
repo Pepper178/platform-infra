@@ -22,9 +22,11 @@ CATALOG = "warehouse"
 NAMESPACES = ["stg", "marts", "cube", "rpt"]
 
 CATALOG_ROLES = {
-    "warehouse_rw": ["TABLE_FULL_METADATA", "TABLE_READ_DATA", "TABLE_WRITE_DATA", "NAMESPACE_FULL_METADATA"],
+    # VIEW_FULL_METADATA: engines (dbt via StarRocks) list views when they list a namespace.
+    "warehouse_rw": ["TABLE_FULL_METADATA", "TABLE_READ_DATA", "TABLE_WRITE_DATA", "NAMESPACE_FULL_METADATA",
+                     "VIEW_FULL_METADATA"],
     "warehouse_ro": ["TABLE_READ_DATA", "TABLE_READ_PROPERTIES", "TABLE_LIST",
-                     "NAMESPACE_LIST", "NAMESPACE_READ_PROPERTIES", "CATALOG_READ_PROPERTIES"],
+                     "NAMESPACE_LIST", "NAMESPACE_READ_PROPERTIES", "CATALOG_READ_PROPERTIES", "VIEW_LIST"],
 }
 PRINCIPAL_ROLES = {"engine_rw": "warehouse_rw", "reader_ro": "warehouse_ro"}
 PRINCIPALS = {"starrocks": "engine_rw", "reader": "reader_ro"}
