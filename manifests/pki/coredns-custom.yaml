@@ -1,0 +1,9 @@
+# In-cluster: data-dev.pepper.io -> Traefik, so pods can call the public URL (k3s imports *.override).
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: coredns-custom
+  namespace: kube-system
+data:
+  pepper.override: |
+    rewrite name data-dev.pepper.io traefik.ingress.svc.cluster.local
