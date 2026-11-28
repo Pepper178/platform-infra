@@ -1,0 +1,86 @@
+# Apache Polaris 1.8.0. Keys checked against .charts/polaris/values.yaml (chart 1.8.0).
+# REST: http://polaris.polaris:8181/polaris/api/... ; public https://data-dev.pepper.io/polaris (no strip).
+image:
+  repository: apache/polaris
+  tag: "1.8.0"
+
+persistence:
+  type: relational-jdbc
+  relationalJdbc:
+    secret:
+      name: polaris-db          # username/password/jdbcUrl, from platform/db/polaris
+      username: username
+      password: password
+      jdbcUrl: jdbcUrl
+
+realmContext:
+  type: default
+  realms: [POLARIS]
+
+features:
+  SUPPORTED_CATALOG_STORAGE_TYPES: [S3]
+
+# Polaris' own S3 access to s3://warehouse (Silo user `polaris`). No STS on Silo.
+storage:
+  secret:
+    name: polaris-storage
+    awsAccessKeyId: awsAccessKeyId
+    awsSecretAccessKey: awsSecretAccessKey
+
+# Mixed: Polaris-issued tokens (client_credentials, e.g. StarRocks) + Keycloak tokens for people.
+authentication:
+  type: mixed
+  authenticator: {type: default}
+  tokenService: {type: default}
+  tokenBroker:
+    type: rsa-key-pair          # no secret: per-pod generated key pair (single replica, dev)
+    maxTokenGeneration: PT1H
+
+oidc:
+  authServeUrl: https://data-dev.pepper.io/auth/realms/pepper
+  client:
+    id: polaris
+    secret: {name: polaris-oidc, key: clientSecret}
+  principalMapper:
+    type: default
+    nameClaimPath: preferred_username
+  principalRolesMapper:
+    type: default
+    rolesClaimPath: groups
+    mappings:
+      - {regex: "^platform-admins$", replacement: "PRINCIPAL_ROLE:service_admin"}
+      - {regex: "^data-engineers$",  replacement: "PRINCIPAL_ROLE:engine_rw"}
+      - {regex: "^analysts$",        replacement: "PRINCIPAL_ROLE:reader_ro"}
+
+advancedConfig:
+  quarkus.http.root-path: /polaris
+  quarkus.http.access-log.enabled: true
+  quarkus.http.proxy.proxy-address-forwarding: true
+  quarkus.http.proxy.enable-forwarded-host: true
+  quarkus.http.proxy.enable-forwarded-prefix: false
+  quarkus.oidc.application-type: service
+
+# JVM truststore = JDK cacerts + Pepper Root CA (Polaris calls Keycloak on the public URL).
+extraInitContainers:
+  - name: truststore
+    image: apache/polaris:1.8.0
+    command: [/bin/bash, -ceu]
+    args:
+      - |
+        cp -L "$JAVA_HOME/lib/security/cacerts" /truststore/cacerts
+        chmod u+w /truststore/cacerts
+        keytool -importcert -noprompt -trustcacerts -alias pepper-root-ca \
+          -file /pepper-ca/ca.crt -keystore /truststore/cacerts -storepass changeit
+    volumeMounts:
+      - {name: truststore, mountPath: /truststore}
+      - {name: pepper-ca, mountPath: /pepper-ca, readOnly: true}
+extraVolumes:
+  - name: truststore
+    emptyDir: {}
+  - name: pepper-ca
+    configMap: {name: pepper-ca}
+extraVolumeMounts:
+  - {name: truststore, mountPath: /truststore, readOnly: true}
+extraEnv:
+  - name: JAVA_OPTS_APPEND
+    value: "-Djavax.net.ssl.trustStore=/truststore/cacerts -Djavax.net.ssl.trustStorePassword=changeit"
