@@ -1,0 +1,44 @@
+{{- if .Values.usersync.enabled }}
+# ranger-usersync: Keycloak users/groups -> Ranger (our own script; Ranger's usersync has no Keycloak source).
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: ranger-usersync
+  labels: {{- include "ranger.labels" . | nindent 4 }}
+spec:
+  schedule: {{ .Values.usersync.schedule | quote }}
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 2
+  failedJobsHistoryLimit: 2
+  jobTemplate:
+    spec:
+      backoffLimit: 2
+      ttlSecondsAfterFinished: 86400
+      template:
+        spec:
+          restartPolicy: Never
+          containers:
+            - name: usersync
+              image: {{ include "ranger.image" . }}
+              imagePullPolicy: {{ .Values.image.pullPolicy }}
+              command: [python3, /scripts/ranger_usersync.py]
+              env:
+                - {name: PYTHONPATH, value: /scripts}
+                - {name: PYTHONDONTWRITEBYTECODE, value: "1"}
+                - {name: RANGER_URL, value: {{ include "ranger.url" . | quote }}}
+                - name: RANGER_USERSYNC_PASSWORD
+                  valueFrom: {secretKeyRef: {name: {{ .Values.adminSecret }}, key: rangerusersync_password}}
+                - {name: KEYCLOAK_URL, value: {{ required "usersync.keycloakUrl is required" .Values.usersync.keycloakUrl | quote }}}
+                - {name: KEYCLOAK_REALM, value: {{ .Values.usersync.realm | quote }}}
+                - name: KC_CLIENT_ID
+                  valueFrom: {secretKeyRef: {name: {{ .Values.usersync.clientSecret.name }}, key: {{ .Values.usersync.clientSecret.idKey }}}}
+                - name: KC_CLIENT_SECRET
+                  valueFrom: {secretKeyRef: {name: {{ .Values.usersync.clientSecret.name }}, key: {{ .Values.usersync.clientSecret.secretKey }}}}
+              volumeMounts:
+                - {name: scripts, mountPath: /scripts, readOnly: true}
+              resources:
+                requests: {cpu: 50m, memory: 64Mi}
+          volumes:
+            - name: scripts
+              configMap: {name: ranger-scripts}
+{{- end }}
