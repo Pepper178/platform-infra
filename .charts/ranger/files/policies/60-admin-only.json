@@ -1,0 +1,370 @@
+[
+ {
+  "name": "materialized views: all",
+  "description": "platform-admins + root.",
+  "isEnabled": true,
+  "isAuditEnabled": true,
+  "resources": {
+   "catalog": {
+    "values": [
+     "*"
+    ],
+    "isExcludes": false,
+    "isRecursive": false
+   },
+   "database": {
+    "values": [
+     "*"
+    ],
+    "isExcludes": false,
+    "isRecursive": false
+   },
+   "materialized_view": {
+    "values": [
+     "*"
+    ],
+    "isExcludes": false,
+    "isRecursive": false
+   }
+  },
+  "policyItems": [
+   {
+    "accesses": [
+     {
+      "type": "select",
+      "isAllowed": true
+     },
+     {
+      "type": "refresh",
+      "isAllowed": true
+     },
+     {
+      "type": "drop",
+      "isAllowed": true
+     },
+     {
+      "type": "alter",
+      "isAllowed": true
+     }
+    ],
+    "users": [
+     "root"
+    ],
+    "groups": [
+     "platform-admins"
+    ],
+    "delegateAdmin": false
+   }
+  ]
+ },
+ {
+  "name": "functions: all",
+  "description": "platform-admins + root.",
+  "isEnabled": true,
+  "isAuditEnabled": true,
+  "resources": {
+   "catalog": {
+    "values": [
+     "*"
+    ],
+    "isExcludes": false,
+    "isRecursive": false
+   },
+   "database": {
+    "values": [
+     "*"
+    ],
+    "isExcludes": false,
+    "isRecursive": false
+   },
+   "function": {
+    "values": [
+     "*"
+    ],
+    "isExcludes": false,
+    "isRecursive": false
+   }
+  },
+  "policyItems": [
+   {
+    "accesses": [
+     {
+      "type": "usage",
+      "isAllowed": true
+     },
+     {
+      "type": "drop",
+      "isAllowed": true
+     }
+    ],
+    "users": [
+     "root"
+    ],
+    "groups": [
+     "platform-admins"
+    ],
+    "delegateAdmin": false
+   }
+  ]
+ },
+ {
+  "name": "global functions: all",
+  "description": "platform-admins + root.",
+  "isEnabled": true,
+  "isAuditEnabled": true,
+  "resources": {
+   "global_function": {
+    "values": [
+     "*"
+    ],
+    "isExcludes": false,
+    "isRecursive": false
+   }
+  },
+  "policyItems": [
+   {
+    "accesses": [
+     {
+      "type": "usage",
+      "isAllowed": true
+     },
+     {
+      "type": "drop",
+      "isAllowed": true
+     }
+    ],
+    "users": [
+     "root"
+    ],
+    "groups": [
+     "platform-admins"
+    ],
+    "delegateAdmin": false
+   }
+  ]
+ },
+ {
+  "name": "resources: all",
+  "description": "platform-admins + root.",
+  "isEnabled": true,
+  "isAuditEnabled": true,
+  "resources": {
+   "resource": {
+    "values": [
+     "*"
+    ],
+    "isExcludes": false,
+    "isRecursive": false
+   }
+  },
+  "policyItems": [
+   {
+    "accesses": [
+     {
+      "type": "usage",
+      "isAllowed": true
+     },
+     {
+      "type": "alter",
+      "isAllowed": true
+     },
+     {
+      "type": "drop",
+      "isAllowed": true
+     }
+    ],
+    "users": [
+     "root"
+    ],
+    "groups": [
+     "platform-admins"
+    ],
+    "delegateAdmin": false
+   }
+  ]
+ },
+ {
+  "name": "resource groups: all",
+  "description": "platform-admins + root.",
+  "isEnabled": true,
+  "isAuditEnabled": true,
+  "resources": {
+   "resource_group": {
+    "values": [
+     "*"
+    ],
+    "isExcludes": false,
+    "isRecursive": false
+   }
+  },
+  "policyItems": [
+   {
+    "accesses": [
+     {
+      "type": "alter",
+      "isAllowed": true
+     },
+     {
+      "type": "drop",
+      "isAllowed": true
+     }
+    ],
+    "users": [
+     "root"
+    ],
+    "groups": [
+     "platform-admins"
+    ],
+    "delegateAdmin": false
+   }
+  ]
+ },
+ {
+  "name": "storage volumes: all",
+  "description": "platform-admins + root.",
+  "isEnabled": true,
+  "isAuditEnabled": true,
+  "resources": {
+   "storage_volume": {
+    "values": [
+     "*"
+    ],
+    "isExcludes": false,
+    "isRecursive": false
+   }
+  },
+  "policyItems": [
+   {
+    "accesses": [
+     {
+      "type": "drop",
+      "isAllowed": true
+     },
+     {
+      "type": "alter",
+      "isAllowed": true
+     },
+     {
+      "type": "usage",
+      "isAllowed": true
+     }
+    ],
+    "users": [
+     "root"
+    ],
+    "groups": [
+     "platform-admins"
+    ],
+    "delegateAdmin": false
+   }
+  ]
+ },
+ {
+  "name": "users: impersonate",
+  "description": "platform-admins + root.",
+  "isEnabled": true,
+  "isAuditEnabled": true,
+  "resources": {
+   "user": {
+    "values": [
+     "*"
+    ],
+    "isExcludes": false,
+    "isRecursive": false
+   }
+  },
+  "policyItems": [
+   {
+    "accesses": [
+     {
+      "type": "impersonate",
+      "isAllowed": true
+     }
+    ],
+    "users": [
+     "root"
+    ],
+    "groups": [
+     "platform-admins"
+    ],
+    "delegateAdmin": false
+   }
+  ]
+ },
+ {
+  "name": "system: all",
+  "description": "platform-admins + root: grants, nodes, catalogs, storage volumes, ...",
+  "isEnabled": true,
+  "isAuditEnabled": true,
+  "resources": {
+   "system": {
+    "values": [
+     "*"
+    ],
+    "isExcludes": false,
+    "isRecursive": false
+   }
+  },
+  "policyItems": [
+   {
+    "accesses": [
+     {
+      "type": "grant",
+      "isAllowed": true
+     },
+     {
+      "type": "node",
+      "isAllowed": true
+     },
+     {
+      "type": "create resource",
+      "isAllowed": true
+     },
+     {
+      "type": "plugin",
+      "isAllowed": true
+     },
+     {
+      "type": "file",
+      "isAllowed": true
+     },
+     {
+      "type": "blacklist",
+      "isAllowed": true
+     },
+     {
+      "type": "operate",
+      "isAllowed": true
+     },
+     {
+      "type": "create external catalog",
+      "isAllowed": true
+     },
+     {
+      "type": "repository",
+      "isAllowed": true
+     },
+     {
+      "type": "create resource group",
+      "isAllowed": true
+     },
+     {
+      "type": "create global function",
+      "isAllowed": true
+     },
+     {
+      "type": "create storage volume",
+      "isAllowed": true
+     }
+    ],
+    "users": [
+     "root"
+    ],
+    "groups": [
+     "platform-admins"
+    ],
+    "delegateAdmin": false
+   }
+  ]
+ }
+]
