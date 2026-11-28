@@ -1,5 +1,5 @@
 # platform-pg: the ONE Postgres. Keys checked against .charts/cnpg-cluster/values.yaml (chart 0.9.0).
-# Databases are CNPG Database CRs in manifests/postgres/; role passwords come from ExternalSecrets pg-role-<name>.
+# Databases are CNPG Database CRs in manifests/postgres/; role passwords come from ExternalSecrets pg-role-<name> (raw_reader -> pg-role-raw-reader).
 fullnameOverride: platform-pg
 
 type: postgresql
@@ -14,13 +14,20 @@ cluster:
     size: 20Gi
     storageClass: local-path
   enablePDB: false              # single instance
+  # Bootstrap with the airflow DB/role (avoids CNPG's default `app` DB+role); the Database CR adopts it.
+  initdb:
+    database: airflow
+    owner: airflow
+    secret: {name: pg-role-airflow}
+    encoding: UTF8
+    dataChecksums: true
   enableSuperuserAccess: true   # Secret platform-pg-superuser, used by pg-dump-nightly only
   roles:
     - {name: airflow,    ensure: present, login: true, passwordSecret: {name: pg-role-airflow}}
     - {name: polaris,    ensure: present, login: true, passwordSecret: {name: pg-role-polaris}}
     - {name: ranger,     ensure: present, login: true, passwordSecret: {name: pg-role-ranger}}
     - {name: keycloak,   ensure: present, login: true, passwordSecret: {name: pg-role-keycloak}}
-    - {name: raw_reader, ensure: present, login: true, passwordSecret: {name: pg-role-raw_reader}}
+    - {name: raw_reader, ensure: present, login: true, passwordSecret: {name: pg-role-raw-reader}}
   postgresql:
     # TLS only. Each role may connect only to the database with its own name (sameuser),
     # raw_reader only to sample_olist, postgres (superuser) for backups. Everything else is rejected.
