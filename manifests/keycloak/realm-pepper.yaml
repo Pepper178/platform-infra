@@ -201,6 +201,29 @@ clients:
       attributes:
       defaultClientScopes: [basic, profile, email, roles, web-origins, acr, groups]
       optionalClientScopes: [offline_access]
+    # Public client for SQL tools: scripts/starrocks-token.sh gets a token with the device flow (browser login),
+    # the token is the credential for StarRocks (security integration keycloak_jwt, aud=starrocks).
+    - clientId: starrocks-cli
+      name: starrocks-cli
+      enabled: true
+      protocol: openid-connect
+      publicClient: true
+      standardFlowEnabled: false
+      directAccessGrantsEnabled: false
+      serviceAccountsEnabled: false
+      attributes:
+        oauth2.device.authorization.grant.enabled: "true"
+      defaultClientScopes: [basic, profile, roles, groups]
+      optionalClientScopes: [offline_access]
+      protocolMappers:
+        - name: audience
+          protocol: openid-connect
+          protocolMapper: oidc-audience-mapper
+          consentRequired: false
+          config:
+            included.client.audience: starrocks
+            access.token.claim: "true"
+            id.token.claim: "false"
     # Machine client for the ranger-usersync CronJob (namespace ranger): reads users/groups, nothing else.
     - clientId: ranger-usersync
       name: ranger-usersync
