@@ -1,0 +1,28 @@
+# Pepper Root CA from Vault -> Secret cert-manager/pepper-root-ca (used by ClusterIssuer + trust-manager).
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: pepper-root-ca
+  namespace: cert-manager
+spec:
+  refreshInterval: 1h
+  secretStoreRef: {name: vault, kind: SecretStore}
+  target:
+    name: pepper-root-ca
+    template:
+      type: kubernetes.io/tls
+  data:
+    - secretKey: tls.crt
+      remoteRef: {key: pki/root-ca, property: tls.crt}
+    - secretKey: tls.key
+      remoteRef: {key: pki/root-ca, property: tls.key}
+    - secretKey: ca.crt
+      remoteRef: {key: pki/root-ca, property: ca.crt}
+---
+apiVersion: cert-manager.io/v1
+kind: ClusterIssuer
+metadata:
+  name: pepper-ca
+spec:
+  ca:
+    secretName: pepper-root-ca
