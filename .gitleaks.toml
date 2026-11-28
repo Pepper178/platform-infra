@@ -1,0 +1,14 @@
+# gitleaks config: default rules + allowlist for vendored upstream charts.
+# Vendored charts are byte-for-byte upstream (enforced by the charts-verify job) and ship
+# example Secrets / placeholder keys in docs and tests. The in-house chart .charts/ranger/
+# is NOT allowlisted. When you add a chart to charts.lock.yaml, add it here too.
+title = "platform-infra"
+
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "Vendored upstream Helm charts"
+paths = [
+  '''(^|/)\.charts/(airflow|argo-cd|cert-manager|cloudnative-pg|cnpg-cluster|external-secrets|keycloak|polaris|silo|starrocks|traefik|trust-manager|vault)/''',
+]

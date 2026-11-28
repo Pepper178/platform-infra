@@ -1,0 +1,76 @@
+name: infra-pr
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+env:
+  HELM_VERSION: v3.22.1
+  YQ_VERSION: v4.54.3
+  KUBECONFORM_VERSION: v0.8.0
+  GITLEAKS_VERSION: v8.30.1
+
+jobs:
+  charts-verify:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: azure/setup-helm@v5.1.0
+        with: {version: "${{ env.HELM_VERSION }}"}
+      - name: Install yq
+        run: |
+          sudo curl -fsSL -o /usr/local/bin/yq "https://github.com/mikefarah/yq/releases/download/${YQ_VERSION}/yq_linux_amd64"
+          sudo chmod +x /usr/local/bin/yq
+      - name: Re-vendor charts from charts.lock.yaml
+        run: ./scripts/vendor-charts.sh
+      - name: .charts must match the lock file exactly
+        run: |
+          git add -A -N .charts
+          if ! git diff --exit-code --stat .charts; then
+            echo "::error::.charts/ differs from what charts.lock.yaml produces. Do not edit vendored charts; bump the lock and re-run scripts/vendor-charts.sh."
+            exit 1
+          fi
+
+  lint-template:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: azure/setup-helm@v5.1.0
+        with: {version: "${{ env.HELM_VERSION }}"}
+      - name: Install kubeconform
+        run: |
+          curl -fsSL "https://github.com/yannh/kubeconform/releases/download/${KUBECONFORM_VERSION}/kubeconform-linux-amd64.tar.gz" \
+            | sudo tar -xz -C /usr/local/bin kubeconform
+      - name: helm lint + helm template (charts with values files)
+        run: ./scripts/render-charts.sh
+      - name: kubeconform rendered charts and manifests/
+        run: |
+          kubeconform -strict -summary -ignore-missing-schemas \
+            -schema-location default \
+            -schema-location 'https://raw.githubusercontent.com/datreeio/CRDs-catalog/main/{{.Group}}/{{.ResourceKind}}_{{.ResourceAPIVersion}}.json' \
+            .rendered manifests
+
+  gitleaks:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with: {fetch-depth: 0}
+      - name: gitleaks
+        env:
+          RANGE: ${{ github.event_name == 'pull_request' && format('{0}..{1}', github.event.pull_request.base.sha, github.event.pull_request.head.sha) || '' }}
+        run: |
+          opts=(); [[ -n "$RANGE" ]] && opts=(--log-opts="$RANGE")
+          docker run --rm -v "$PWD:/repo" -w /repo "ghcr.io/gitleaks/gitleaks:${GITLEAKS_VERSION}" \
+            git . --config .gitleaks.toml --redact --no-banner --exit-code 1 "${opts[@]}"
+
+  hosts:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - name: values/ may only reference data-dev.pepper.io
+        run: ./scripts/check-hosts.sh values
