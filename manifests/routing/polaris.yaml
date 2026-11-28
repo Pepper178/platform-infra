@@ -1,0 +1,15 @@
+# Polaris REST API (no UI) at /polaris; native root path, no strip.
+apiVersion: traefik.io/v1alpha1
+kind: IngressRoute
+metadata:
+  name: polaris
+  namespace: polaris
+spec:
+  entryPoints: [websecure]
+  routes:
+    - match: Host(`data-dev.pepper.io`) && PathPrefix(`/polaris`)
+      kind: Rule
+      services:
+        - name: polaris
+          port: 8181
+  tls: {}
