@@ -80,6 +80,67 @@ SET CATALOG default_catalog;
 GRANT dbt_rw TO USER 'dbt'@'%';
 SET DEFAULT ROLE dbt_rw TO 'dbt'@'%';
 
+-- raw_olist: Postgres sample_olist, read-only role raw_reader (driver baked into FE and CN images)
+CREATE EXTERNAL CATALOG IF NOT EXISTS raw_olist
+  COMMENT "Postgres sample_olist (JDBC, read-only)"
+  PROPERTIES (
+    "type" = "jdbc",
+    "user" = "raw_reader",
+    "password" = "${RAW_READER_PASSWORD}",
+    "jdbc_uri" = "jdbc:postgresql://platform-pg-rw.platform-db:5432/sample_olist?sslmode=require",
+    "driver_url" = "file:///opt/starrocks/drivers/postgresql.jar",
+    "driver_class" = "org.postgresql.Driver"
+  );
+
+-- raw_ldz: views over FILES() on s3://ldz (ldz-reader). FILES() does not name CSV columns from the header
+-- on StarRocks 4.1.8 (they come back as \$1..\$n), so every column is aliased and lightly typed here.
+CREATE DATABASE IF NOT EXISTS raw_ldz;
+CREATE OR REPLACE VIEW raw_ldz.olist_mql
+  COMMENT "Olist marketing qualified leads (ldz/olist_marketing/marketing_qualified_leads, one folder per load_date)"
+AS SELECT
+  NULLIF(\$1, '')                                   AS mql_id,
+  CAST(NULLIF(\$2, '') AS DATE)                     AS first_contact_date,
+  NULLIF(\$3, '')                                   AS landing_page_id,
+  NULLIF(\$4, '')                                   AS origin,
+  CAST(load_date AS DATE)                          AS load_date
+FROM FILES(
+  "path" = "s3://ldz/olist_marketing/marketing_qualified_leads/*/*.csv",
+  "format" = "csv", "csv.column_separator" = ",", "csv.enclose" = '"', "csv.skip_header" = "1",
+  "columns_from_path" = "load_date",
+  "aws.s3.endpoint" = "http://silo.storage:9000", "aws.s3.enable_path_style_access" = "true", "aws.s3.region" = "us-east-1",
+  "aws.s3.access_key" = "${LDZ_ACCESS_KEY}", "aws.s3.secret_key" = "${LDZ_SECRET_KEY}");
+CREATE OR REPLACE VIEW raw_ldz.olist_closed_deals
+  COMMENT "Olist closed deals (ldz/olist_marketing/closed_deals, one folder per load_date)"
+AS SELECT
+  NULLIF(\$1, '')                                   AS mql_id,
+  NULLIF(\$2, '')                                   AS seller_id,
+  NULLIF(\$3, '')                                   AS sdr_id,
+  NULLIF(\$4, '')                                   AS sr_id,
+  CAST(NULLIF(\$5, '') AS DATETIME)                 AS won_date,
+  NULLIF(\$6, '')                                   AS business_segment,
+  NULLIF(\$7, '')                                   AS lead_type,
+  NULLIF(\$8, '')                                   AS lead_behaviour_profile,
+  CASE \$9  WHEN 'True' THEN TRUE WHEN 'False' THEN FALSE END AS has_company,
+  CASE \$10 WHEN 'True' THEN TRUE WHEN 'False' THEN FALSE END AS has_gtin,
+  NULLIF(\$11, '')                                  AS average_stock,
+  NULLIF(\$12, '')                                  AS business_type,
+  CAST(NULLIF(\$13, '') AS DOUBLE)                  AS declared_product_catalog_size,
+  CAST(NULLIF(\$14, '') AS DOUBLE)                  AS declared_monthly_revenue,
+  CAST(load_date AS DATE)                          AS load_date
+FROM FILES(
+  "path" = "s3://ldz/olist_marketing/closed_deals/*/*.csv",
+  "format" = "csv", "csv.column_separator" = ",", "csv.enclose" = '"', "csv.skip_header" = "1",
+  "columns_from_path" = "load_date",
+  "aws.s3.endpoint" = "http://silo.storage:9000", "aws.s3.enable_path_style_access" = "true", "aws.s3.region" = "us-east-1",
+  "aws.s3.access_key" = "${LDZ_ACCESS_KEY}", "aws.s3.secret_key" = "${LDZ_SECRET_KEY}");
+
+-- dbt reads the raw layer
+GRANT USAGE ON CATALOG raw_olist TO ROLE dbt_rw;
+SET CATALOG raw_olist;
+GRANT SELECT ON ALL TABLES IN ALL DATABASES TO ROLE dbt_rw;
+SET CATALOG default_catalog;
+GRANT SELECT ON ALL VIEWS IN DATABASE raw_ldz TO ROLE dbt_rw;
+
 -- analysts: curated layers only
 GRANT USAGE ON CATALOG warehouse TO ROLE analyst_ro;
 SET CATALOG warehouse;
@@ -87,6 +148,6 @@ GRANT SELECT ON ALL TABLES IN DATABASE \`cube\` TO ROLE analyst_ro;   -- cube is
 GRANT SELECT ON ALL TABLES IN DATABASE \`rpt\` TO ROLE analyst_ro;
 SET CATALOG default_catalog;
 SQL
-log "storage volume, users, roles, catalog warehouse: OK"
+log "storage volume, users, roles, catalogs warehouse + raw_olist, database raw_ldz: OK"
 sql -e 'SHOW CATALOGS' | awk '{print "  catalog: " $1}'
 log "done"
