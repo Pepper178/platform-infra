@@ -1,0 +1,18 @@
+# Ranger admin UI + REST at /ranger (native context path, no strip). Admin LAN only: the UI has no SSO
+# (task 12 spike) and policies come from Git (ranger-init).
+apiVersion: traefik.io/v1alpha1
+kind: IngressRoute
+metadata:
+  name: ranger
+  namespace: ranger
+spec:
+  entryPoints: [websecure]
+  routes:
+    - match: Host(`data-dev.pepper.io`) && PathPrefix(`/ranger`)
+      kind: Rule
+      middlewares:
+        - {name: ip-allowlist-admin, namespace: ingress}
+      services:
+        - name: ranger-admin
+          port: 6080
+  tls: {}
