@@ -1,0 +1,42 @@
+# PostSync (after keycloak-config-cli): Keycloak Authorization Services objects for Airflow's Keycloak auth manager
+# (scopes, resources, role policies, permissions) via the provider's own CLI. Idempotent (skips existing objects).
+# Group -> Airflow role mapping lives in realm-pepper.yaml (client roles of `airflow` on each group).
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: airflow-keycloak-authz
+  namespace: keycloak
+  annotations:
+    argocd.argoproj.io/hook: PostSync
+    argocd.argoproj.io/hook-delete-policy: BeforeHookCreation
+    argocd.argoproj.io/sync-wave: "1"      # after keycloak-config-cli (wave 0)
+spec:
+  backoffLimit: 3
+  template:
+    spec:
+      restartPolicy: Never
+      containers:
+        - name: authz
+          image: ghcr.io/pepper178/airflow:3.2.2-229591a
+          command: [bash, -ceu]
+          args:
+            - |
+              for i in $(seq 1 60); do curl -sf -o /dev/null "$AIRFLOW__KEYCLOAK_AUTH_MANAGER__SERVER_URL/realms/pepper/.well-known/openid-configuration" && break; sleep 10; done
+              airflow keycloak-auth-manager create-all --user-realm master --username "$KC_ADMIN_USER" --password "$KC_ADMIN_PASSWORD"
+          env:
+            - {name: AIRFLOW__CORE__AUTH_MANAGER, value: airflow.providers.keycloak.auth_manager.keycloak_auth_manager.KeycloakAuthManager}
+            - {name: AIRFLOW__KEYCLOAK_AUTH_MANAGER__SERVER_URL, value: "https://data-dev.pepper.io/auth"}
+            - {name: AIRFLOW__KEYCLOAK_AUTH_MANAGER__REALM, value: pepper}
+            - {name: AIRFLOW__KEYCLOAK_AUTH_MANAGER__CLIENT_ID, value: airflow}
+            - {name: REQUESTS_CA_BUNDLE, value: /etc/pepper-ca/ca.crt}
+            - name: KC_ADMIN_USER
+              valueFrom: {secretKeyRef: {name: keycloak-admin, key: username}}
+            - name: KC_ADMIN_PASSWORD
+              valueFrom: {secretKeyRef: {name: keycloak-admin, key: password}}
+          volumeMounts:
+            - {name: pepper-ca, mountPath: /etc/pepper-ca, readOnly: true}
+          resources:
+            requests: {cpu: 100m, memory: 256Mi}
+      volumes:
+        - name: pepper-ca
+          configMap: {name: pepper-ca}

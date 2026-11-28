@@ -14,9 +14,23 @@ bruteForceProtected: true
 groups:
   - name: platform-admins
     attributes: {policy: [consoleAdmin]}   # Silo console policy (claim `policy` on client silo)
+    clientRoles: {airflow: [Admin]}        # Airflow: everything
   - name: data-engineers
     attributes: {policy: [readwrite]}
+    clientRoles: {airflow: [User]}         # Airflow: read all, trigger/edit DAGs and assets
   - name: analysts
+    clientRoles: {airflow: [Viewer]}       # Airflow: read-only
+
+# Airflow's Keycloak auth manager looks up these role names (client roles of `airflow`); its permissions
+# and policies are created by the airflow-keycloak-authz Job (manifests/keycloak/airflow-authz-job.yaml).
+roles:
+  client:
+    airflow:
+      - {name: Viewer, description: "Airflow: read-only"}
+      - {name: User, description: "Airflow: trigger/edit DAGs and assets"}
+      - {name: Op, description: "Airflow: connections, pools, variables, backfills"}
+      - {name: Admin, description: "Airflow: everything"}
+      - {name: SuperAdmin, description: "Airflow: everything incl. teams"}
 
 clientScopes:
   - name: groups
@@ -66,7 +80,8 @@ clients:
       secret: $(env:AIRFLOW_CLIENT_SECRET)
       standardFlowEnabled: true
       directAccessGrantsEnabled: false
-      serviceAccountsEnabled: false
+      serviceAccountsEnabled: true          # required for Authorization Services
+      authorizationServicesEnabled: true    # Airflow Keycloak auth manager (UMA permissions)
       rootUrl: https://data-dev.pepper.io/airflow
       baseUrl: /airflow/
       redirectUris: ["https://data-dev.pepper.io/airflow/*"]

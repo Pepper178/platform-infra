@@ -4,6 +4,7 @@ namespace: keycloak
 resources:
   - secrets.yaml
   - config-cli-job.yaml
+  - airflow-authz-job.yaml
 configMapGenerator:
   - name: realm-pepper
     files: [realm-pepper.yaml]
