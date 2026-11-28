@@ -1,0 +1,14 @@
+# Airflow pools (source of truth). Imported by the airflow-pools PostSync Job.
+# This ConfigMap is also what makes the hook run at all: an app that contains only hooks is "Synced" from the
+# start, so ArgoCD never starts a sync operation and PostSync hooks never fire. Changing a pool here makes the app
+# OutOfSync -> auto-sync -> the Job imports the new definitions.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: airflow-pools
+  namespace: airflow
+data:
+  pools.json: |
+    {
+      "dbt": {"slots": 4, "description": "dbt models (Cosmos), one slot per model run", "include_deferred": false}
+    }

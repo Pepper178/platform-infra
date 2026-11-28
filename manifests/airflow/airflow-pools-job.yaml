@@ -1,4 +1,4 @@
-# PostSync: Airflow pools (idempotent `pools set`). dbt tasks run in pool `dbt` (4 slots).
+# PostSync: imports the pools in ConfigMap airflow-pools (idempotent). dbt tasks run in pool `dbt`.
 apiVersion: batch/v1
 kind: Job
 metadata:
@@ -20,10 +20,15 @@ spec:
             - |
               # metadata DB is created by the chart's migration job; retry until it is ready (and through the NetworkPolicy start-up delay)
               for i in $(seq 1 60); do airflow db check >/dev/null 2>&1 && break; sleep 10; done
-              airflow pools set dbt 4 "dbt models (Cosmos), one slot per model run"
+              airflow pools import /pools/pools.json
               airflow pools list
           env:
             - name: AIRFLOW__DATABASE__SQL_ALCHEMY_CONN
               valueFrom: {secretKeyRef: {name: airflow-metadata, key: connection}}
+          volumeMounts:
+            - {name: pools, mountPath: /pools, readOnly: true}
           resources:
             requests: {cpu: 100m, memory: 256Mi}
+      volumes:
+        - name: pools
+          configMap: {name: airflow-pools}
