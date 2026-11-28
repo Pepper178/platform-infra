@@ -48,10 +48,13 @@ CREATE STORAGE VOLUME IF NOT EXISTS def_volume
   );
 SET def_volume AS DEFAULT STORAGE VOLUME;
 
+-- Authorization is Apache Ranger (fe.conf access_control = ranger; service starrocks_dev, policies from
+-- platform-infra .charts/ranger/files/policies). Native users only authenticate: root, dbt.
 CREATE USER IF NOT EXISTS 'dbt'@'%' IDENTIFIED BY '${DBT_PASSWORD}';
 ALTER USER 'dbt'@'%' IDENTIFIED BY '${DBT_PASSWORD}';
-CREATE ROLE IF NOT EXISTS dbt_rw;
-CREATE ROLE IF NOT EXISTS analyst_ro;
+SET DEFAULT ROLE NONE TO 'dbt'@'%';
+DROP ROLE IF EXISTS dbt_rw;       -- native roles from before Ranger (task 08..11)
+DROP ROLE IF EXISTS analyst_ro;
 
 CREATE EXTERNAL CATALOG IF NOT EXISTS warehouse
   COMMENT "Iceberg via Apache Polaris (catalog warehouse)"
@@ -60,6 +63,7 @@ CREATE EXTERNAL CATALOG IF NOT EXISTS warehouse
     "iceberg.catalog.type" = "rest",
     "iceberg.catalog.uri" = "http://polaris.polaris:8181/api/catalog",
     "iceberg.catalog.warehouse" = "warehouse",
+    "catalog.access.control" = "ranger",
     "iceberg.catalog.security" = "oauth2",
     "iceberg.catalog.oauth2.credential" = "${POLARIS_CLIENT_ID}:${POLARIS_CLIENT_SECRET}",
     "iceberg.catalog.oauth2.scope" = "PRINCIPAL_ROLE:ALL",
@@ -70,15 +74,7 @@ CREATE EXTERNAL CATALOG IF NOT EXISTS warehouse
     "aws.s3.access_key" = "${SILO_ACCESS_KEY}",
     "aws.s3.secret_key" = "${SILO_SECRET_KEY}"
   );
-
--- dbt: everything in catalog warehouse (Ranger takes over in task 12)
-GRANT USAGE ON CATALOG warehouse TO ROLE dbt_rw;
-SET CATALOG warehouse;
-GRANT ALL ON ALL DATABASES TO ROLE dbt_rw;
-GRANT ALL ON ALL TABLES IN ALL DATABASES TO ROLE dbt_rw;
-SET CATALOG default_catalog;
-GRANT dbt_rw TO USER 'dbt'@'%';
-SET DEFAULT ROLE dbt_rw TO 'dbt'@'%';
+ALTER CATALOG warehouse SET ("catalog.access.control" = "ranger");   -- catalogs created before task 12
 
 -- raw_olist: Postgres sample_olist, read-only role raw_reader (driver baked into FE and CN images)
 CREATE EXTERNAL CATALOG IF NOT EXISTS raw_olist
@@ -89,25 +85,14 @@ CREATE EXTERNAL CATALOG IF NOT EXISTS raw_olist
     "password" = "${RAW_READER_PASSWORD}",
     "jdbc_uri" = "jdbc:postgresql://platform-pg-rw.platform-db:5432/sample_olist?sslmode=require",
     "driver_url" = "file:///opt/starrocks/drivers/postgresql.jar",
-    "driver_class" = "org.postgresql.Driver"
+    "driver_class" = "org.postgresql.Driver",
+    "catalog.access.control" = "ranger"
   );
+ALTER CATALOG raw_olist SET ("catalog.access.control" = "ranger");
 
 CREATE DATABASE IF NOT EXISTS raw_ldz;
-
--- dbt reads the raw layer
-GRANT USAGE ON CATALOG raw_olist TO ROLE dbt_rw;
-SET CATALOG raw_olist;
-GRANT SELECT ON ALL TABLES IN ALL DATABASES TO ROLE dbt_rw;
-SET CATALOG default_catalog;
-
--- analysts: curated layers only
-GRANT USAGE ON CATALOG warehouse TO ROLE analyst_ro;
-SET CATALOG warehouse;
-GRANT SELECT ON ALL TABLES IN DATABASE \`cube\` TO ROLE analyst_ro;   -- cube is a reserved word in StarRocks
-GRANT SELECT ON ALL TABLES IN DATABASE \`rpt\` TO ROLE analyst_ro;
-SET CATALOG default_catalog;
 SQL
-log "storage volume, users, roles, catalogs warehouse + raw_olist, database raw_ldz: OK"
+log "storage volume, users, catalogs warehouse + raw_olist (Ranger), database raw_ldz: OK"
 
 # 5. raw_ldz views over the landing zone. StarRocks validates a FILES() view against the files, so the views
 #    can only be created once data has landed (make seed-samples re-syncs this Job after each load).
@@ -157,8 +142,6 @@ FROM FILES(
   "format" = "csv", "csv.column_separator" = ",", "csv.enclose" = '"', "csv.skip_header" = "1",
   "aws.s3.endpoint" = "http://silo.storage:9000", "aws.s3.enable_path_style_access" = "true", "aws.s3.region" = "us-east-1",
   "aws.s3.access_key" = "${LDZ_ACCESS_KEY}", "aws.s3.secret_key" = "${LDZ_SECRET_KEY}");
-
-GRANT SELECT ON ALL VIEWS IN DATABASE raw_ldz TO ROLE dbt_rw;
 SQL
   log "raw_ldz views: OK (${mql_files} MQL file(s), ${deal_files} closed-deal file(s))"
 else
