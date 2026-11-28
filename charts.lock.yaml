@@ -1,0 +1,75 @@
+# Vendored Helm charts. `scripts/vendor-charts.sh` pulls each entry into `.charts/<service>/`.
+# Versions pinned to the latest stable release on 2026-11-28, except polaris (pinned to 1.8.0 by design).
+#
+# type: helm  -> repo (https Helm repo URL), chart, version
+# type: oci   -> repo (oci:// registry path without chart name), chart, version
+# type: git   -> repo (git URL), path (chart dir inside repo), version (tag)
+# type: local -> in-house chart maintained in .charts/<service>/ (not pulled)
+charts:
+  argo-cd:
+    type: helm
+    repo: https://argoproj.github.io/argo-helm
+    chart: argo-cd
+    version: 10.20.0            # app v3.6.3
+  traefik:
+    type: helm
+    repo: https://traefik.github.io/charts
+    chart: traefik
+    version: 43.0.0             # app v3.8.0
+  cert-manager:
+    type: oci
+    repo: oci://quay.io/jetstack/charts
+    chart: cert-manager
+    version: v1.21.3
+  trust-manager:
+    type: helm
+    repo: https://charts.jetstack.io
+    chart: trust-manager
+    version: v0.26.0
+  vault:
+    type: helm
+    repo: https://helm.releases.hashicorp.com
+    chart: vault
+    version: 0.34.1             # app 2.0.4
+  external-secrets:
+    type: helm
+    repo: https://charts.external-secrets.io
+    chart: external-secrets
+    version: 2.15.0
+  cloudnative-pg:
+    type: helm
+    repo: https://cloudnative-pg.github.io/charts
+    chart: cloudnative-pg
+    version: 0.29.2             # operator 1.30.2
+  cnpg-cluster:
+    type: helm
+    repo: https://cloudnative-pg.github.io/charts
+    chart: cluster
+    version: 0.9.0
+  keycloak:
+    type: helm
+    repo: https://codecentric.github.io/helm-charts
+    chart: keycloakx
+    version: 7.4.0              # app 26.8.1
+  silo:
+    type: git
+    repo: https://github.com/pgsty/silo.git
+    path: helm/silo
+    version: RELEASE.2026-11-12T00-00-00Z   # chart 7.0.5
+  polaris:
+    type: helm
+    repo: https://downloads.apache.org/polaris/helm-chart
+    chart: polaris
+    version: 1.8.0
+  starrocks:
+    type: helm
+    repo: https://starrocks.github.io/starrocks-kubernetes-operator
+    chart: kube-starrocks
+    version: 1.11.8
+  airflow:
+    type: helm
+    repo: https://airflow.apache.org
+    chart: airflow
+    version: 1.22.0             # app 3.2.2
+  ranger:
+    type: local
