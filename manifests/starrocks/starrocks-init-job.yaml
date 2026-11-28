@@ -14,7 +14,7 @@ spec:
       restartPolicy: Never
       containers:
         - name: init
-          image: ghcr.io/pepper178/starrocks:4.1.8-5e5216b    # FE image ships the mysql client
+          image: ghcr.io/pepper178/starrocks:4.1.8-1e8e6de    # FE image ships the mysql client
           command: [/bin/bash, /scripts/starrocks-init.sh]
           env:
             - name: ROOT_PASSWORD
