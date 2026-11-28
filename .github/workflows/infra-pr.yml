@@ -50,6 +50,8 @@ jobs:
         run: ./scripts/render-charts.sh
       - name: Render manifests/ (kustomize build where a kustomization.yaml exists)
         run: ./scripts/render-manifests.sh
+      - name: Every image must come from ghcr.io/pepper178/
+        run: ./scripts/check-images.sh
       - name: kubeconform rendered charts and manifests/
         run: |
           kubeconform -strict -summary -ignore-missing-schemas \
