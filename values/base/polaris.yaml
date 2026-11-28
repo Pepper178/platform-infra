@@ -75,5 +75,13 @@ extraVolumes:
 extraVolumeMounts:
   - {name: truststore, mountPath: /truststore, readOnly: true}
 extraEnv:
+  # Polaris' own S3 calls (table metadata) go through the AWS SDK default credentials chain, which does not
+  # read polaris.storage.aws.*; give it the standard variables from the same secret.
+  - name: AWS_ACCESS_KEY_ID
+    valueFrom: {secretKeyRef: {name: polaris-storage, key: awsAccessKeyId}}
+  - name: AWS_SECRET_ACCESS_KEY
+    valueFrom: {secretKeyRef: {name: polaris-storage, key: awsSecretAccessKey}}
+  - name: AWS_REGION
+    value: us-east-1
   - name: JAVA_OPTS_APPEND
     value: "-Djavax.net.ssl.trustStore=/truststore/cacerts -Djavax.net.ssl.trustStorePassword=changeit"
