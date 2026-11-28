@@ -1,0 +1,22 @@
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: starrocks
+  namespace: argocd
+  annotations: {argocd.argoproj.io/sync-wave: "50"}
+spec:
+  project: default
+  destination: {server: https://kubernetes.default.svc, namespace: starrocks}
+  sources:
+    - repoURL: git@github.com:Pepper178/platform-infra.git
+      targetRevision: main
+      path: .charts/starrocks
+      helm:
+        releaseName: starrocks
+        valueFiles: [$values/values/base/starrocks.yaml, $values/values/dev/starrocks.yaml]
+    - repoURL: git@github.com:Pepper178/platform-infra.git
+      targetRevision: main
+      ref: values
+  syncPolicy:
+    automated: {prune: true, selfHeal: true}
+    syncOptions: [CreateNamespace=true, ServerSideApply=true]

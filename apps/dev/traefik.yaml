@@ -1,0 +1,22 @@
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: traefik
+  namespace: argocd
+  annotations: {argocd.argoproj.io/sync-wave: "0"}
+spec:
+  project: default
+  destination: {server: https://kubernetes.default.svc, namespace: ingress}
+  sources:
+    - repoURL: git@github.com:Pepper178/platform-infra.git
+      targetRevision: main
+      path: .charts/traefik
+      helm:
+        releaseName: traefik
+        valueFiles: [$values/values/base/traefik.yaml, $values/values/dev/traefik.yaml]
+    - repoURL: git@github.com:Pepper178/platform-infra.git
+      targetRevision: main
+      ref: values
+  syncPolicy:
+    automated: {prune: true, selfHeal: true}
+    syncOptions: [CreateNamespace=true, ServerSideApply=true]

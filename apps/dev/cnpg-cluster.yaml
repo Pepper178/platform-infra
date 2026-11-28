@@ -1,0 +1,22 @@
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: cnpg-cluster
+  namespace: argocd
+  annotations: {argocd.argoproj.io/sync-wave: "20"}
+spec:
+  project: default
+  destination: {server: https://kubernetes.default.svc, namespace: platform-db}
+  sources:
+    - repoURL: git@github.com:Pepper178/platform-infra.git
+      targetRevision: main
+      path: .charts/cnpg-cluster
+      helm:
+        releaseName: cnpg-cluster
+        valueFiles: [$values/values/base/cnpg-cluster.yaml, $values/values/dev/cnpg-cluster.yaml]
+    - repoURL: git@github.com:Pepper178/platform-infra.git
+      targetRevision: main
+      ref: values
+  syncPolicy:
+    automated: {prune: true, selfHeal: true}
+    syncOptions: [CreateNamespace=true, ServerSideApply=true]

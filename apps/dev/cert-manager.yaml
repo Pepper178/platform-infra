@@ -1,0 +1,22 @@
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: cert-manager
+  namespace: argocd
+  annotations: {argocd.argoproj.io/sync-wave: "0"}
+spec:
+  project: default
+  destination: {server: https://kubernetes.default.svc, namespace: cert-manager}
+  sources:
+    - repoURL: git@github.com:Pepper178/platform-infra.git
+      targetRevision: main
+      path: .charts/cert-manager
+      helm:
+        releaseName: cert-manager
+        valueFiles: [$values/values/base/cert-manager.yaml, $values/values/dev/cert-manager.yaml]
+    - repoURL: git@github.com:Pepper178/platform-infra.git
+      targetRevision: main
+      ref: values
+  syncPolicy:
+    automated: {prune: true, selfHeal: true}
+    syncOptions: [CreateNamespace=true, ServerSideApply=true]

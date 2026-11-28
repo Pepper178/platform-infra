@@ -1,0 +1,16 @@
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: manifests-keycloak
+  namespace: argocd
+  annotations: {argocd.argoproj.io/sync-wave: "22"}
+spec:
+  project: default
+  destination: {server: https://kubernetes.default.svc}
+  source:
+    repoURL: git@github.com:Pepper178/platform-infra.git
+    targetRevision: main
+    path: manifests/keycloak
+  syncPolicy:
+    automated: {prune: true, selfHeal: true}
+    syncOptions: [ServerSideApply=true]
