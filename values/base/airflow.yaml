@@ -1,0 +1,83 @@
+# Airflow 3.2.2 (chart 1.22.0), KubernetesExecutor, Keycloak login. Keys checked against .charts/airflow/values.yaml.
+# DAGs: git-sync of platform-dags branch deploy/dev (subPath dags); dbt runs via Cosmos from /opt/dbt-venv.
+executor: KubernetesExecutor
+
+images:
+  airflow:
+    repository: ghcr.io/pepper178/airflow
+  gitSync:
+    repository: ghcr.io/pepper178/git-sync
+imagePullSecrets:
+  - name: ghcr-pull
+
+# one Postgres rule: metadata DB in platform-pg via the PgBouncer pooler; no bundled Postgres/Redis/PgBouncer
+postgresql: {enabled: false}
+pgbouncer: {enabled: false}
+redis: {enabled: false}
+statsd: {enabled: false}
+createUserJob: {enabled: false}      # no FAB users: people log in through Keycloak
+triggerer:
+  persistence: {enabled: false}      # logs go to s3://airflow-logs (remote logging)
+data:
+  metadataSecretName: airflow-metadata          # key "connection" (ExternalSecret)
+fernetKeySecretName: airflow-fernet-key         # key "fernet-key"
+apiSecretKeySecretName: airflow-api-secret-key  # key "api-secret-key"
+jwtSecretName: airflow-jwt-secret               # key "jwt-secret"
+
+dags:
+  gitSync:
+    enabled: true
+    repo: git@github.com:Pepper178/platform-dags.git
+    branch: deploy/dev
+    rev: HEAD
+    ref: deploy/dev
+    depth: 1
+    subPath: dags
+    period: 30s
+    sshKeySecret: airflow-git-sync              # key "gitSshKey" (read-only deploy key, Vault platform/airflow/git-sync)
+    knownHosts: |
+      github.com ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl
+      github.com ecdsa-sha2-nistp256 AAAAE2VjZHNhLXNoYTItbmlzdHAyNTYAAAAIbmlzdHAyNTYAAABBBEmKSENjQEezOmxkZMy7opKgwFB9nkt5YRrYMjNuG5N87uRgg6CLrbo5wAdT/y6v0mKV0U2w0WZ2YB/++Tpockg=
+      github.com ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAABgQCj7ndNxQowgcQnjshcLrqPEiiphnt+VTTvDP6mHBL9j1aNUkY4Ue1gvwnGLVlOhGeYrnZaMgRK6+PKCUXaDbC7qtbW8gIkhL7aGCsOr/C56SJMy/BCZfxd1nWzAOxSDPgVsmerOBYfNqltV9/hWCqBywINIR+5dIg6JTJ72pcEpEjcYgXkE2YEFXV1JHnsKgbLWNlhScqb2UmyRkQyytRLtL+38TGxkxCflmO+5Z8CSSNY7GidjMIZ7Q4zMjA2n1nGrlTDkzwDCsw+wqFPGQA179cnfGWOWRVruj16z6XyvxvjJwbz0wQZ75XK5tKSb7FNyeIEs4TT4jk+S4dhPeAUC5y+bDYirYgM4GC7uEnztnZyaVWQ7B381AK4Qdrwt51ZqExKbQpTUNn+EjqoTwvqNj4kqx5QUCI0ThS/YkOxJCXmPUWZbhjpCg56i+2aB6CmK2JGhn57K5mj0MNdBXA4/WnwH6XoPWJzK5Nyu2zB3nAZp+S5hpQs+p1vN1/wsjk=
+
+config:
+  core:
+    auth_manager: airflow.providers.keycloak.auth_manager.keycloak_auth_manager.KeycloakAuthManager
+    parallelism: 8
+    load_examples: "False"
+  api:
+    base_url: https://data-dev.pepper.io/airflow
+  keycloak_auth_manager:
+    client_id: airflow
+    realm: pepper
+    server_url: https://data-dev.pepper.io/auth
+  logging:
+    remote_logging: "True"
+    remote_base_log_folder: s3://airflow-logs
+    remote_log_conn_id: silo_logs
+  kubernetes_executor:
+    delete_worker_pods: "True"
+    delete_worker_pods_on_failure: "False"
+
+# All Airflow pods: trust Pepper Root CA (Keycloak on the public URL), Keycloak client secret, log connection.
+volumes:
+  - name: pepper-ca
+    configMap: {name: pepper-ca}
+volumeMounts:
+  - {name: pepper-ca, mountPath: /etc/pepper-ca, readOnly: true}
+env:
+  - {name: REQUESTS_CA_BUNDLE, value: /etc/pepper-ca/ca.crt}
+  - {name: SSL_CERT_FILE, value: /etc/pepper-ca/ca.crt}
+  - {name: FORWARDED_ALLOW_IPS, value: "*"}
+extraEnvFrom: |
+  - secretRef:
+      name: airflow-runtime        # AIRFLOW__KEYCLOAK_AUTH_MANAGER__CLIENT_SECRET, AIRFLOW_CONN_SILO_LOGS
+
+# KubernetesExecutor task pods (dbt runs here)
+workers:
+  env:
+    - name: DBT_STARROCKS_PASSWORD
+      valueFrom: {secretKeyRef: {name: dbt-starrocks, key: DBT_STARROCKS_PASSWORD}}
+  resources:
+    requests: {cpu: 500m, memory: 1Gi}
+    limits: {memory: 2Gi}
