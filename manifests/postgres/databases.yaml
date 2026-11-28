@@ -1,0 +1,59 @@
+apiVersion: postgresql.cnpg.io/v1
+kind: Database
+metadata:
+  name: airflow
+  namespace: platform-db
+spec:
+  cluster: {name: platform-pg}
+  name: airflow
+  owner: airflow
+  ensure: present
+  databaseReclaimPolicy: retain
+---
+apiVersion: postgresql.cnpg.io/v1
+kind: Database
+metadata:
+  name: polaris
+  namespace: platform-db
+spec:
+  cluster: {name: platform-pg}
+  name: polaris
+  owner: polaris
+  ensure: present
+  databaseReclaimPolicy: retain
+---
+apiVersion: postgresql.cnpg.io/v1
+kind: Database
+metadata:
+  name: ranger
+  namespace: platform-db
+spec:
+  cluster: {name: platform-pg}
+  name: ranger
+  owner: ranger
+  ensure: present
+  databaseReclaimPolicy: retain
+---
+apiVersion: postgresql.cnpg.io/v1
+kind: Database
+metadata:
+  name: keycloak
+  namespace: platform-db
+spec:
+  cluster: {name: platform-pg}
+  name: keycloak
+  owner: keycloak
+  ensure: present
+  databaseReclaimPolicy: retain
+---
+apiVersion: postgresql.cnpg.io/v1
+kind: Database
+metadata:
+  name: sample-olist
+  namespace: platform-db
+spec:
+  cluster: {name: platform-pg}
+  name: sample_olist
+  owner: postgres
+  ensure: present
+  databaseReclaimPolicy: retain
