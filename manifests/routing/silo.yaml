@@ -1,0 +1,28 @@
+# Silo console at /silo. The console has no base-path setting, so strip /silo (MINIO_BROWSER_REDIRECT_URL
+# carries the public path). Admin LAN only. No route for the S3 API.
+apiVersion: traefik.io/v1alpha1
+kind: Middleware
+metadata:
+  name: strip-silo
+  namespace: storage
+spec:
+  stripPrefix:
+    prefixes: [/silo]
+---
+apiVersion: traefik.io/v1alpha1
+kind: IngressRoute
+metadata:
+  name: silo-console
+  namespace: storage
+spec:
+  entryPoints: [websecure]
+  routes:
+    - match: Host(`data-dev.pepper.io`) && PathPrefix(`/silo`)
+      kind: Rule
+      middlewares:
+        - {name: ip-allowlist-admin, namespace: ingress}
+        - {name: strip-silo, namespace: storage}
+      services:
+        - name: silo-console
+          port: 9001
+  tls: {}
