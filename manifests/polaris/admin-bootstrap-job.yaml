@@ -31,8 +31,8 @@ spec:
               set -e
               rm -f /tmp/root-credentials.yaml
               grep -vE 'client_secret|clientSecret' /tmp/out | grep -vE '^INFO (exec|running)' || true
-              if [ $rc -eq 0 ]; then echo "polaris-admin-bootstrap: realm POLARIS bootstrapped"; exit 0; fi
               if grep -qiE 'already (been )?bootstrapped' /tmp/out; then echo "polaris-admin-bootstrap: realm POLARIS already bootstrapped, skipping"; exit 0; fi
+              if [ $rc -eq 0 ]; then echo "polaris-admin-bootstrap: realm POLARIS bootstrapped"; exit 0; fi
               echo "polaris-admin-bootstrap: FAILED (exit $rc)"; exit $rc
           env:
             - {name: polaris.persistence.type, value: relational-jdbc}
