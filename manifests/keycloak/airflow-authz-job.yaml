@@ -29,6 +29,35 @@ spec:
               done
               [ -n "$ok" ] || { echo "airflow-keycloak-authz: Keycloak not reachable"; exit 1; }
               airflow keycloak-auth-manager create-all --user-realm master --username "$KC_ADMIN_USER" --password "$KC_ADMIN_PASSWORD"
+              # Provider 0.7.2 leaves two decision strategies that contradict its own role model:
+              #  - resource server UNANIMOUS: the Dag/Asset "User" permission then vetoes Admins
+              #  - permission "Admin" UNANIMOUS over Allow-Admin + Allow-SuperAdmin: needs BOTH roles
+              # Make both AFFIRMATIVE (any matching permission/policy grants). Idempotent.
+              python - <<'PY'
+              import os
+              from keycloak import KeycloakAdmin
+              adm = KeycloakAdmin(server_url=os.environ["AIRFLOW__KEYCLOAK_AUTH_MANAGER__SERVER_URL"],
+                                  username=os.environ["KC_ADMIN_USER"], password=os.environ["KC_ADMIN_PASSWORD"],
+                                  realm_name="pepper", user_realm_name="master", verify=os.environ["REQUESTS_CA_BUNDLE"])
+              cid = adm.get_client_id(os.environ["AIRFLOW__KEYCLOAK_AUTH_MANAGER__CLIENT_ID"])
+              base = f"admin/realms/pepper/clients/{cid}/authz/resource-server"
+              rs = adm.connection.raw_get(base).json()
+              if rs.get("decisionStrategy") != "AFFIRMATIVE":
+                  rs["decisionStrategy"] = "AFFIRMATIVE"
+                  adm.connection.raw_put(base, data=__import__("json").dumps(rs)).raise_for_status()
+              print("resource server decisionStrategy: AFFIRMATIVE")
+              for p in adm.connection.raw_get(f"{base}/permission", name="Admin").json():
+                  if p["name"] != "Admin":
+                      continue
+                  url = f"{base}/permission/{p['type']}/{p['id']}"
+                  full = adm.connection.raw_get(url).json()
+                  if full.get("decisionStrategy") != "AFFIRMATIVE":
+                      full["decisionStrategy"] = "AFFIRMATIVE"
+                      full["policies"] = [x["id"] for x in adm.connection.raw_get(f"{base}/policy/{p['id']}/associatedPolicies").json()]
+                      full["scopes"] = [x["id"] for x in adm.connection.raw_get(f"{base}/policy/{p['id']}/scopes").json()]
+                      adm.connection.raw_put(url, data=__import__("json").dumps(full)).raise_for_status()
+                  print("permission Admin decisionStrategy: AFFIRMATIVE")
+              PY
           env:
             - {name: AIRFLOW__CORE__AUTH_MANAGER, value: airflow.providers.keycloak.auth_manager.keycloak_auth_manager.KeycloakAuthManager}
             - {name: AIRFLOW__KEYCLOAK_AUTH_MANAGER__SERVER_URL, value: "https://data-dev.pepper.io/auth/"}   # trailing slash: python-keycloak urljoin()s its paths
