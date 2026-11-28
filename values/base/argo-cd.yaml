@@ -10,6 +10,45 @@ configs:
     server.basehref: /argocd
   cm:
     url: https://data-dev.pepper.io/argocd
+    # SSO via Keycloak realm pepper (task 05). rootCA = Pepper Root CA (public certificate).
+    oidc.config: |
+      name: Keycloak
+      issuer: https://data-dev.pepper.io/auth/realms/pepper
+      clientID: argocd
+      clientSecret: $argocd-oidc:clientSecret
+      requestedScopes: [openid, profile, email, groups]
+      rootCA: |
+        -----BEGIN CERTIFICATE-----
+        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
+        ckwj8ZOqxJJw
+        -----END CERTIFICATE-----
     # Health for child Applications, so app-of-apps sync waves wait on child health.
     resource.customizations.health.argoproj.io_Application: |
       hs = {}
@@ -24,6 +63,13 @@ configs:
         end
       end
       return hs
+
+  rbac:
+    policy.default: ""            # no access unless a group below matches
+    scopes: "[groups]"
+    policy.csv: |
+      g, platform-admins, role:admin
+      g, data-engineers, role:readonly
 
 # HA off, Dex off (SSO via Keycloak OIDC in task 05).
 redis-ha:
