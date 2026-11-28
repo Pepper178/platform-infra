@@ -9,6 +9,18 @@ spec:
   stripPrefix:
     prefixes: [/silo]
 ---
+# The console's router only works under /silo/ (with the slash); a bare /silo renders a blank page.
+apiVersion: traefik.io/v1alpha1
+kind: Middleware
+metadata:
+  name: silo-add-slash
+  namespace: storage
+spec:
+  redirectRegex:
+    regex: ^https://data-dev\.pepper\.io/silo$
+    replacement: https://data-dev.pepper.io/silo/
+    permanent: true
+---
 apiVersion: traefik.io/v1alpha1
 kind: IngressRoute
 metadata:
@@ -17,7 +29,15 @@ metadata:
 spec:
   entryPoints: [websecure]
   routes:
-    - match: Host(`data-dev.pepper.io`) && PathPrefix(`/silo`)
+    - match: Host(`data-dev.pepper.io`) && Path(`/silo`)
+      kind: Rule
+      middlewares:
+        - {name: ip-allowlist-admin, namespace: ingress}
+        - {name: silo-add-slash, namespace: storage}
+      services:
+        - name: silo-console
+          port: 9001
+    - match: Host(`data-dev.pepper.io`) && PathPrefix(`/silo/`)
       kind: Rule
       middlewares:
         - {name: ip-allowlist-admin, namespace: ingress}
