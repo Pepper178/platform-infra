@@ -1,0 +1,4 @@
+# Dev overrides for Keycloak.
+resources:
+  requests: {cpu: 250m, memory: 768Mi}
+  limits: {memory: 1536Mi}
