@@ -6,7 +6,7 @@
 #     FORCE_DOWNLOAD=1 re-downloads.
 #  2. sample_olist (Postgres): applies samples/olist/schema.sql, then TRUNCATE + COPY each table in one
 #     transaction, streamed into the platform-pg primary with `kubectl exec` (no local psql needed).
-#  3. ldz (Silo): uploads the two marketing CSVs to
+#  3. ldz (Silo): uploads the two marketing CSVs (plus a trailing load_date column) to
 #       ldz/olist_marketing/{marketing_qualified_leads,closed_deals}/load_date=<LOAD_DATE>/
 #     as Silo user ldz-writer, streamed through the Silo pod with `kubectl exec` (no local mcli needed).
 #  Data license: CC BY-NC-SA 4.0 (non-commercial). Never bake it into an image.
@@ -77,9 +77,20 @@ psql -c "ANALYZE" >/dev/null
 silo="$(kubectl -n storage get pod -l app=silo -o name | head -1)"
 [[ -n "$silo" ]] || die "silo pod not found"
 sk="$(kubectl -n storage get secret silo-users -o jsonpath='{.data.ldz-writer}' | base64 -d)"
+# Landed files get a trailing `load_date` column (header + one value per row). StarRocks 4.1.8 returns no
+# rows when a FILES() path column (columns_from_path) is filtered or aggregated, so raw_ldz reads the date
+# from the file itself. The load_date=<date>/ folder layout stays. Source columns are not changed.
+stamp() { # <local csv> -> stdout; aborts on multi-line records (odd quote count on a line)
+  awk -v d="$LOAD_DATE" '
+    { sub(/\r$/, "") }
+    { q = gsub(/"/, "\""); if (q % 2) { print "multi-line CSV record at line " NR > "/dev/stderr"; exit 2 } }
+    NR == 1 { print $0 ",load_date"; next }
+    { print $0 "," d }' "$1"
+}
 upload() { # <local file> <object path under bucket ldz>
+  stamp "$1" >/dev/null || die "cannot stamp $1"
   # first stdin line = ldz-writer secret key (never in argv), the rest = file content
-  { printf '%s\n' "$sk"; cat "$1"; } | kubectl -n storage exec -i "$silo" -- sh -c \
+  { printf '%s\n' "$sk"; stamp "$1"; } | kubectl -n storage exec -i "$silo" -- sh -c \
     'IFS= read -r SK; MC_HOST_ldz="http://ldz-writer:${SK}@127.0.0.1:9000" mc pipe --quiet "ldz/ldz/$0" >/dev/null' "$2"
 }
 upload "$DATA/marketing-funnel/olist_marketing_qualified_leads_dataset.csv" \
