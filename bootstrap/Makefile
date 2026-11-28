@@ -49,8 +49,8 @@ vault-init:    ## task 03: init/unseal Vault, write all secrets (idempotent; pro
 vault-unseal:  ## task 03: unseal Vault from bootstrap/.vault-keys.json
 	$(CURDIR)/vault-unseal.sh
 
-seed-samples:  ## task 09: load Olist sample data
-	@echo "seed-samples: not implemented yet (task 09)"; exit 1
+seed-samples:  ## task 09: Olist sample data -> sample_olist + ldz (LOAD_DATE=yyyy-mm-dd, default today)
+	LOAD_DATE=$(LOAD_DATE) $(ROOT)/scripts/seed-samples.sh
 
 vendor:        ## re-vendor all charts, or one with SVC=<svc>
 	$(ROOT)/scripts/vendor-charts.sh $(SVC)
