@@ -20,15 +20,16 @@ spec:
           args:
             - |
               umask 077
-              printf 'POLARIS,%s,%s\n' "$ROOT_CLIENT_ID" "$ROOT_CLIENT_SECRET" > /tmp/root-credentials
+              # YAML credentials file keyed by realm (the admin tool does not allow -r together with -f).
+              printf 'POLARIS:\n  client-id: "%s"\n  client-secret: "%s"\n' "$ROOT_CLIENT_ID" "$ROOT_CLIENT_SECRET" > /tmp/root-credentials.yaml
               unset ROOT_CLIENT_SECRET
               # NetworkPolicy start-up delay: wait until Postgres accepts TCP.
               for i in $(seq 1 30); do (echo > /dev/tcp/platform-pg-rw.platform-db/5432) 2>/dev/null && break; sleep 2; done
               set +e
-              /opt/jboss/container/java/run/run-java.sh bootstrap -r POLARIS -f /tmp/root-credentials > /tmp/out 2>&1
+              /opt/jboss/container/java/run/run-java.sh bootstrap -f /tmp/root-credentials.yaml > /tmp/out 2>&1
               rc=$?
               set -e
-              rm -f /tmp/root-credentials
+              rm -f /tmp/root-credentials.yaml
               grep -vE 'client_secret|clientSecret' /tmp/out | grep -vE '^INFO (exec|running)' || true
               if [ $rc -eq 0 ]; then echo "polaris-admin-bootstrap: realm POLARIS bootstrapped"; exit 0; fi
               if grep -qiE 'already (been )?bootstrapped' /tmp/out; then echo "polaris-admin-bootstrap: realm POLARIS already bootstrapped, skipping"; exit 0; fi
