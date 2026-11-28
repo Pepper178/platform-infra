@@ -117,3 +117,17 @@ printf '%s\n' "$sk" | kubectl -n storage exec -i "$silo" -- sh -c \
   'IFS= read -r SK; MC_HOST_ldz="http://ldz-writer:${SK}@127.0.0.1:9000" mc ls --recursive ldz/ldz/olist_marketing/' \
   | awk '{print "  " $NF " (" $(NF-2) $(NF-1) ")"}'
 unset sk
+
+# ---------------------------------------------------------------- 5. refresh raw_ldz views
+# starrocks-init (ArgoCD PostSync hook of manifests-starrocks) creates/refreshes the raw_ldz views once data exists.
+log "re-syncing manifests-starrocks so starrocks-init refreshes the raw_ldz views"
+kubectl -n argocd patch application manifests-starrocks --type merge \
+  -p '{"operation":{"initiatedBy":{"username":"seed-samples"},"sync":{"revision":"main"}}}' >/dev/null
+for i in $(seq 1 60); do
+  phase="$(kubectl -n argocd get application manifests-starrocks -o jsonpath='{.status.operationState.phase}')"
+  started="$(kubectl -n argocd get application manifests-starrocks -o jsonpath='{.status.operationState.operation.initiatedBy.username}')"
+  [[ "$started" == seed-samples && "$phase" =~ ^(Succeeded|Failed|Error)$ ]] && break
+  sleep 10
+done
+kubectl -n starrocks logs job/starrocks-init 2>/dev/null | grep -E 'raw_ldz|done' | sed 's/^/  /' || true
+[[ "$phase" == Succeeded ]] || die "manifests-starrocks sync: ${phase:-timeout} (check ArgoCD)"
