@@ -7,7 +7,14 @@ KEYS="$HERE/.vault-keys.json"
 [[ -f "$KEYS" ]] || { echo "vault-unseal: $KEYS not found" >&2; exit 1; }
 
 kubectl -n vault wait --for=jsonpath='{.status.phase}'=Running pod/vault-0 --timeout=300s >/dev/null
-sealed="$(kubectl exec -n vault vault-0 -- vault status -format=json 2>/dev/null | jq -r .sealed || true)"
+# Wait until Vault answers (a freshly started pod may not yet), and act only on an explicit answer.
+sealed=""
+for i in $(seq 1 60); do
+  sealed="$(kubectl exec -n vault vault-0 -- vault status -format=json 2>/dev/null | jq -r .sealed 2>/dev/null || true)"
+  [[ "$sealed" == "true" || "$sealed" == "false" ]] && break
+  sleep 3
+done
+[[ "$sealed" == "true" || "$sealed" == "false" ]] || { echo "vault-unseal: Vault did not answer" >&2; exit 1; }
 if [[ "$sealed" == "true" ]]; then
   jq -r '.unseal_keys_b64[0]' "$KEYS" | kubectl exec -i -n vault vault-0 -- vault write sys/unseal key=- >/dev/null
   echo "vault-unseal: unsealed"
