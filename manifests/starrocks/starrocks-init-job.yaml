@@ -1,0 +1,30 @@
+# PostSync: root password, default storage volume (s3://starrocks-data), users/roles, catalog `warehouse`.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: starrocks-init
+  namespace: starrocks
+  annotations:
+    argocd.argoproj.io/hook: PostSync
+    argocd.argoproj.io/hook-delete-policy: BeforeHookCreation
+spec:
+  backoffLimit: 3
+  template:
+    spec:
+      restartPolicy: Never
+      containers:
+        - name: init
+          image: ghcr.io/pepper178/starrocks:4.1.8-5e5216b    # FE image ships the mysql client
+          command: [/bin/bash, /scripts/starrocks-init.sh]
+          env:
+            - name: ROOT_PASSWORD
+              valueFrom: {secretKeyRef: {name: starrocks-root, key: password}}
+          envFrom:
+            - secretRef: {name: starrocks-init}
+          volumeMounts:
+            - {name: script, mountPath: /scripts, readOnly: true}
+          resources:
+            requests: {cpu: 50m, memory: 128Mi}
+      volumes:
+        - name: script
+          configMap: {name: starrocks-init-script}
