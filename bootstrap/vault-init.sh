@@ -156,4 +156,13 @@ for ns in "${!SHARED[@]}"; do
   log "policy+role $ns"
 done
 
+# Write-back role: polaris-bootstrap (PostSync Job) stores generated principal credentials.
+{ printf "vault policy write polaris-bootstrap - >/dev/null <<'__HCL__'\n"
+  printf 'path "platform/data/polaris/starrocks" { capabilities = ["create", "read", "update"] }\n'
+  printf 'path "platform/data/polaris/reader" { capabilities = ["create", "read", "update"] }\n'
+  printf '__HCL__\n'
+  printf 'vault write auth/kubernetes/role/polaris-bootstrap bound_service_account_names=polaris-bootstrap bound_service_account_namespaces=polaris policies=polaris-bootstrap audience=vault ttl=10m >/dev/null\n'
+} | vsh
+log "policy+role polaris-bootstrap (write-back)"
+
 log "done."
