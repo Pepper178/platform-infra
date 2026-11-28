@@ -43,6 +43,9 @@ kv_put_new() {
 # JSON from env vars named on the command line: j key1=ENV1 key2=ENV2 ...
 j() { python3 -c 'import json,os,sys; print(json.dumps({k: os.environ[v] for k,v in (a.split("=",1) for a in sys.argv[1:])}))' "$@"; }
 
+# slurp VAR FILE: VAR = file content with its trailing newline kept. Never wrap it in "$(...)":
+# command substitution strips trailing newlines, and OpenSSH keys need theirs.
+slurp()  { local v; v="$(cat "$2"; printf x)"; printf -v "$1" '%s' "${v%x}"; }
 pw()     { openssl rand -base64 64 | tr -dc 'A-Za-z0-9' | head -c "${1:-32}"; }
 fernet() { openssl rand -base64 32 | tr '+/' '-_'; }
 
@@ -99,7 +102,8 @@ I=ranger-usersync S="$(pw 40)" j client_id=I client_secret=S | kv_put_new keyclo
 # ---------------------------------------------------------------- 4. root CA
 if kv_exists pki/root-ca; then log "keep    platform/pki/root-ca"; else
   [[ -f "$CA_CRT" && -f "$CA_KEY" ]] || die "CA files missing in $HERE/ca (run make ca)"
-  C="$(cat "$CA_CRT")" K="$(cat "$CA_KEY")" j tls.crt=C tls.key=K ca.crt=C | kv_put_new pki/root-ca
+  slurp C "$CA_CRT"; slurp K "$CA_KEY"
+  C="$C" K="$K" j tls.crt=C tls.key=K ca.crt=C | kv_put_new pki/root-ca
 fi
 
 # ---------------------------------------------------------------- 5. git-sync deploy key (platform-dags)
@@ -112,7 +116,8 @@ if kv_exists airflow/git-sync; then log "keep    platform/airflow/git-sync"; els
   done
   gh repo deploy-key add "$tmp/key.pub" -R "$DAGS_REPO" --title "$GIT_SYNC_KEY_TITLE" >/dev/null
   KH="$(gh api meta -q '.ssh_keys[]' | sed 's/^/github.com /')"
-  KH="$KH" K="$(cat "$tmp/key")" j gitSshKey=K known_hosts=KH | kv_put_new airflow/git-sync
+  slurp K "$tmp/key"
+  KH="$KH" K="$K" j gitSshKey=K known_hosts=KH | kv_put_new airflow/git-sync
 fi
 
 # ---------------------------------------------------------------- 6. GHCR pull token (prompt)
