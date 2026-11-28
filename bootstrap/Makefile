@@ -31,11 +31,11 @@ cluster:       ## task 01: install k3s (Traefik disabled). Asks for sudo.
 ca:            ## task 01: create Pepper Root CA in bootstrap/ca/ (idempotent)
 	$(CURDIR)/make-ca.sh
 
-argocd:        ## task 02: install ArgoCD from .charts/argo-cd
-	@echo "argocd: not implemented yet (task 02)"; exit 1
+argocd:        ## task 02: install ArgoCD from .charts/argo-cd + read-only repo credential (once)
+	$(CURDIR)/argocd.sh
 
 root:          ## task 02: apply the app-of-apps root Application
-	@echo "root: not implemented yet (task 02)"; exit 1
+	kubectl apply -f $(ROOT)/apps/dev/root.yaml
 
 vault-init:    ## task 03: init/unseal Vault, write all secrets (idempotent)
 	@echo "vault-init: not implemented yet (task 03)"; exit 1
