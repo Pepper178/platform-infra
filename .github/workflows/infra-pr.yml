@@ -48,12 +48,14 @@ jobs:
             | sudo tar -xz -C /usr/local/bin kubeconform
       - name: helm lint + helm template (charts with values files)
         run: ./scripts/render-charts.sh
+      - name: Render manifests/ (kustomize build where a kustomization.yaml exists)
+        run: ./scripts/render-manifests.sh
       - name: kubeconform rendered charts and manifests/
         run: |
           kubeconform -strict -summary -ignore-missing-schemas \
             -schema-location default \
             -schema-location 'https://raw.githubusercontent.com/datreeio/CRDs-catalog/main/{{.Group}}/{{.ResourceKind}}_{{.ResourceAPIVersion}}.json' \
-            .rendered manifests
+            .rendered
 
   gitleaks:
     runs-on: ubuntu-24.04
