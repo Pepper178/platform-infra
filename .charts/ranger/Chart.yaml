@@ -1,0 +1,6 @@
+apiVersion: v2
+name: ranger
+description: In-house chart for Apache Ranger admin (filled in task 12)
+type: application
+version: 0.1.0
+appVersion: "2.x"
