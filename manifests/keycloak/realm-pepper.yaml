@@ -1,0 +1,178 @@
+# Realm `pepper`, applied by keycloak-config-cli (PostSync Job in this folder).
+# Client secrets are substituted from env at runtime: $(env:<CLIENT>_CLIENT_SECRET). No secrets in Git.
+# Users are NOT managed here (see bootstrap/README.md). Groups are fully managed: groups not listed here are removed.
+realm: pepper
+enabled: true
+displayName: Pepper data platform
+sslRequired: external
+registrationAllowed: false
+loginWithEmailAllowed: true
+duplicateEmailsAllowed: false
+resetPasswordAllowed: true
+bruteForceProtected: true
+
+groups:
+  - name: platform-admins
+    attributes: {policy: [consoleAdmin]}   # Silo console policy (claim `policy` on client silo)
+  - name: data-engineers
+    attributes: {policy: [readwrite]}
+  - name: analysts
+
+clientScopes:
+  - name: groups
+    description: Group membership as claim `groups` (names only, no path)
+    protocol: openid-connect
+    attributes:
+      include.in.token.scope: "true"
+      display.on.consent.screen: "false"
+    protocolMappers:
+      - name: groups
+        protocol: openid-connect
+        protocolMapper: oidc-group-membership-mapper
+        consentRequired: false
+        config:
+          claim.name: groups
+          full.path: "false"
+          id.token.claim: "true"
+          access.token.claim: "true"
+          userinfo.token.claim: "true"
+          introspection.token.claim: "true"
+
+clients:
+    - clientId: argocd
+      name: argocd
+      enabled: true
+      protocol: openid-connect
+      publicClient: false
+      clientAuthenticatorType: client-secret
+      secret: $(env:ARGOCD_CLIENT_SECRET)
+      standardFlowEnabled: true
+      directAccessGrantsEnabled: false
+      serviceAccountsEnabled: false
+      rootUrl: https://data-dev.pepper.io/argocd
+      baseUrl: /argocd/
+      redirectUris: ["https://data-dev.pepper.io/argocd/*"]
+      webOrigins: ["https://data-dev.pepper.io"]
+      attributes:
+        post.logout.redirect.uris: "https://data-dev.pepper.io/argocd/*"
+      defaultClientScopes: [basic, profile, email, roles, web-origins, acr, groups]
+      optionalClientScopes: [offline_access]
+    - clientId: airflow
+      name: airflow
+      enabled: true
+      protocol: openid-connect
+      publicClient: false
+      clientAuthenticatorType: client-secret
+      secret: $(env:AIRFLOW_CLIENT_SECRET)
+      standardFlowEnabled: true
+      directAccessGrantsEnabled: false
+      serviceAccountsEnabled: false
+      rootUrl: https://data-dev.pepper.io/airflow
+      baseUrl: /airflow/
+      redirectUris: ["https://data-dev.pepper.io/airflow/*"]
+      webOrigins: ["https://data-dev.pepper.io"]
+      attributes:
+        post.logout.redirect.uris: "https://data-dev.pepper.io/airflow/*"
+      defaultClientScopes: [basic, profile, email, roles, web-origins, acr, groups]
+      optionalClientScopes: [offline_access]
+    - clientId: polaris
+      name: polaris
+      enabled: true
+      protocol: openid-connect
+      publicClient: false
+      clientAuthenticatorType: client-secret
+      secret: $(env:POLARIS_CLIENT_SECRET)
+      standardFlowEnabled: true
+      directAccessGrantsEnabled: false
+      serviceAccountsEnabled: false
+      rootUrl: https://data-dev.pepper.io/polaris
+      baseUrl: /polaris/
+      redirectUris: ["https://data-dev.pepper.io/polaris/*"]
+      webOrigins: ["https://data-dev.pepper.io"]
+      attributes:
+        post.logout.redirect.uris: "https://data-dev.pepper.io/polaris/*"
+      defaultClientScopes: [basic, profile, email, roles, web-origins, acr, groups]
+      optionalClientScopes: [offline_access]
+    - clientId: ranger
+      name: ranger
+      enabled: true
+      protocol: openid-connect
+      publicClient: false
+      clientAuthenticatorType: client-secret
+      secret: $(env:RANGER_CLIENT_SECRET)
+      standardFlowEnabled: true
+      directAccessGrantsEnabled: false
+      serviceAccountsEnabled: false
+      rootUrl: https://data-dev.pepper.io/ranger
+      baseUrl: /ranger/
+      redirectUris: ["https://data-dev.pepper.io/ranger/*"]
+      webOrigins: ["https://data-dev.pepper.io"]
+      attributes:
+        post.logout.redirect.uris: "https://data-dev.pepper.io/ranger/*"
+      defaultClientScopes: [basic, profile, email, roles, web-origins, acr, groups]
+      optionalClientScopes: [offline_access]
+    - clientId: starrocks
+      name: starrocks
+      enabled: true
+      protocol: openid-connect
+      publicClient: false
+      clientAuthenticatorType: client-secret
+      secret: $(env:STARROCKS_CLIENT_SECRET)
+      standardFlowEnabled: true
+      directAccessGrantsEnabled: false
+      serviceAccountsEnabled: false
+      rootUrl: https://data-dev.pepper.io/starrocks
+      baseUrl: /starrocks/
+      redirectUris: ["https://data-dev.pepper.io/starrocks/*"]
+      webOrigins: ["https://data-dev.pepper.io"]
+      attributes:
+        post.logout.redirect.uris: "https://data-dev.pepper.io/starrocks/*"
+      defaultClientScopes: [basic, profile, email, roles, web-origins, acr, groups]
+      optionalClientScopes: [offline_access]
+    - clientId: silo
+      name: silo
+      enabled: true
+      protocol: openid-connect
+      publicClient: false
+      clientAuthenticatorType: client-secret
+      secret: $(env:SILO_CLIENT_SECRET)
+      standardFlowEnabled: true
+      directAccessGrantsEnabled: false
+      serviceAccountsEnabled: false
+      rootUrl: https://data-dev.pepper.io/silo
+      baseUrl: /silo/
+      redirectUris: ["https://data-dev.pepper.io/silo/*"]
+      webOrigins: ["https://data-dev.pepper.io"]
+      attributes:
+        post.logout.redirect.uris: "https://data-dev.pepper.io/silo/*"
+      defaultClientScopes: [basic, profile, email, roles, web-origins, acr, groups]
+      optionalClientScopes: [offline_access]
+      protocolMappers:
+        - name: policy
+          protocol: openid-connect
+          protocolMapper: oidc-usermodel-attribute-mapper
+          consentRequired: false
+          config:
+            user.attribute: policy        # resolved from the user's groups (platform-admins/data-engineers)
+            claim.name: policy
+            jsonType.label: String
+            multivalued: "true"
+            aggregate.attrs: "true"
+            id.token.claim: "true"
+            access.token.claim: "true"
+            userinfo.token.claim: "true"
+    - clientId: vault
+      name: vault
+      enabled: true
+      protocol: openid-connect
+      publicClient: false
+      clientAuthenticatorType: client-secret
+      secret: $(env:VAULT_CLIENT_SECRET)
+      standardFlowEnabled: true
+      directAccessGrantsEnabled: false
+      serviceAccountsEnabled: false
+      redirectUris: ["http://localhost:8250/oidc/callback", "http://localhost:8200/ui/vault/auth/oidc/oidc/callback"]
+      webOrigins: ["https://data-dev.pepper.io"]
+      attributes:
+      defaultClientScopes: [basic, profile, email, roles, web-origins, acr, groups]
+      optionalClientScopes: [offline_access]
