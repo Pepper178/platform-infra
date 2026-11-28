@@ -94,7 +94,23 @@ CREATE DATABASE IF NOT EXISTS raw_ldz;
 SQL
 log "storage volume, users, catalogs warehouse + raw_olist (Ranger), database raw_ldz: OK"
 
-# 5. raw_ldz views over the landing zone. StarRocks validates a FILES() view against the files, so the views
+# 5. Keycloak logins (fe.conf authentication_chain = native,keycloak_jwt,keycloak). Users log in with their
+#    Keycloak username; Ranger decides what they may do (groups from ranger-usersync). root and dbt stay native.
+KC_ISSUER="https://data-dev.pepper.io/auth/realms/pepper"; KC_OIDC="$KC_ISSUER/protocol/openid-connect"
+integration() { # <name> <properties...>: CREATE, or ALTER ... SET when it exists (type cannot change)
+  local name="$1" props="$2" ddl
+  if sql -e 'SHOW SECURITY INTEGRATIONS' | awk '{print $1}' | grep -qx "$name"; then
+    ddl="ALTER SECURITY INTEGRATION $name SET ($(sed 's/"type" = "[^"]*", *//' <<<"$props"));"
+  else
+    ddl="CREATE SECURITY INTEGRATION $name PROPERTIES ($props);"
+  fi
+  printf '%s\n' "$ddl" | sql
+}
+integration keycloak_jwt "\"type\" = \"authentication_jwt\", \"jwks_url\" = \"$KC_OIDC/certs\", \"principal_field\" = \"preferred_username\", \"required_issuer\" = \"$KC_ISSUER\", \"required_audience\" = \"starrocks\", \"comment\" = \"Keycloak realm pepper: token as credential (MySQL OpenID Connect clients)\""
+integration keycloak "\"type\" = \"authentication_oauth2\", \"auth_server_url\" = \"$KC_OIDC/auth\", \"token_server_url\" = \"$KC_OIDC/token\", \"client_id\" = \"starrocks\", \"client_secret\" = \"$KC_CLIENT_SECRET\", \"redirect_url\" = \"https://data-dev.pepper.io/starrocks/api/oauth2\", \"jwks_url\" = \"$KC_OIDC/certs\", \"principal_field\" = \"preferred_username\", \"required_issuer\" = \"$KC_ISSUER\", \"required_audience\" = \"starrocks\", \"comment\" = \"Keycloak realm pepper: OAuth2 authorization code\""
+log "security integrations keycloak_jwt, keycloak: OK"
+
+# 6. raw_ldz views over the landing zone. StarRocks validates a FILES() view against the files, so the views
 #    can only be created once data has landed (make seed-samples re-syncs this Job after each load).
 ldz_files() { # <s3 glob> -> number of matching files (0 when none or not listable)
   printf '%s\n' "SELECT count(*) FROM FILES(\"path\" = \"$1\", \"list_files_only\" = \"true\", \"aws.s3.endpoint\" = \"http://silo.storage:9000\", \"aws.s3.enable_path_style_access\" = \"true\", \"aws.s3.region\" = \"us-east-1\", \"aws.s3.access_key\" = \"${LDZ_ACCESS_KEY}\", \"aws.s3.secret_key\" = \"${LDZ_SECRET_KEY}\");" \
