@@ -1,0 +1,42 @@
+# platform-pg: the ONE Postgres. Keys checked against .charts/cnpg-cluster/values.yaml (chart 0.9.0).
+# Databases are CNPG Database CRs in manifests/postgres/; role passwords come from ExternalSecrets pg-role-<name>.
+fullnameOverride: platform-pg
+
+type: postgresql
+mode: standalone
+version:
+  postgresql: "17"
+
+cluster:
+  instances: 1
+  imageName: ghcr.io/cloudnative-pg/postgresql:17.12-standard-trixie
+  storage:
+    size: 20Gi
+    storageClass: local-path
+  enablePDB: false              # single instance
+  enableSuperuserAccess: true   # Secret platform-pg-superuser, used by pg-dump-nightly only
+  roles:
+    - {name: airflow,    ensure: present, login: true, passwordSecret: {name: pg-role-airflow}}
+    - {name: polaris,    ensure: present, login: true, passwordSecret: {name: pg-role-polaris}}
+    - {name: ranger,     ensure: present, login: true, passwordSecret: {name: pg-role-ranger}}
+    - {name: keycloak,   ensure: present, login: true, passwordSecret: {name: pg-role-keycloak}}
+    - {name: raw_reader, ensure: present, login: true, passwordSecret: {name: pg-role-raw_reader}}
+  postgresql:
+    # TLS only. Each role may connect only to the database with its own name (sameuser),
+    # raw_reader only to sample_olist, postgres (superuser) for backups. Everything else is rejected.
+    pg_hba:
+      - hostssl sameuser all all scram-sha-256
+      - hostssl sample_olist raw_reader all scram-sha-256
+      - hostssl all postgres all scram-sha-256
+      - host all all all reject
+    parameters:
+      max_connections: "200"
+
+poolers:
+  - name: rw            # -> Pooler platform-pg-pooler-rw (Airflow)
+    type: rw
+    poolMode: transaction
+    instances: 1
+    parameters:
+      max_client_conn: "400"
+      default_pool_size: "20"
