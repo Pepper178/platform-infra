@@ -1,0 +1,64 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: ranger-admin
+  labels: {{- include "ranger.labels" . | nindent 4 }}
+spec:
+  selector: {app.kubernetes.io/name: ranger-admin}
+  ports:
+    - {name: http, port: 6080, targetPort: 6080}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: ranger-admin
+  labels: {{- include "ranger.labels" . | nindent 4 }}
+spec:
+  replicas: 1
+  strategy: {type: Recreate}
+  selector:
+    matchLabels: {app.kubernetes.io/name: ranger-admin}
+  template:
+    metadata:
+      labels: {{- include "ranger.labels" . | nindent 8 }}
+    spec:
+      initContainers:
+        - name: wait-for-postgres
+          image: {{ required "waitImage is required" .Values.waitImage }}
+          command: [bash, -c]
+          args:
+            - |
+              for i in $(seq 1 90); do pg_isready -q -h "${DB_HOST%:*}" -p "${DB_HOST##*:}" && exit 0; sleep 2; done
+              echo "Postgres not reachable"; exit 1
+          env:
+            - {name: DB_HOST, value: {{ .Values.db.host | quote }}}
+      containers:
+        - name: ranger-admin
+          image: {{ include "ranger.image" . }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          ports:
+            - {name: http, containerPort: 6080}
+          env:
+            - {name: RANGER_DB_HOST, value: {{ .Values.db.host | quote }}}
+            - {name: RANGER_DB_NAME, value: {{ .Values.db.name | quote }}}
+            - {name: RANGER_DB_USER, value: {{ .Values.db.user | quote }}}
+            - name: RANGER_DB_PASSWORD
+              valueFrom: {secretKeyRef: {name: {{ .Values.db.passwordSecret.name }}, key: {{ .Values.db.passwordSecret.key }}}}
+            - name: RANGER_ADMIN_PASSWORD
+              valueFrom: {secretKeyRef: {name: {{ .Values.adminSecret }}, key: admin_password}}
+            - name: RANGER_USERSYNC_PASSWORD
+              valueFrom: {secretKeyRef: {name: {{ .Values.adminSecret }}, key: rangerusersync_password}}
+            - name: RANGER_TAGSYNC_PASSWORD
+              valueFrom: {secretKeyRef: {name: {{ .Values.adminSecret }}, key: rangertagsync_password}}
+            - name: RANGER_KEYADMIN_PASSWORD
+              valueFrom: {secretKeyRef: {name: {{ .Values.adminSecret }}, key: keyadmin_password}}
+            - {name: RANGER_EXTERNAL_URL, value: {{ required "externalUrl is required" .Values.externalUrl | quote }}}
+            - {name: RANGER_CONTEXT_PATH, value: {{ .Values.contextPath | quote }}}
+          startupProbe:
+            httpGet: {path: "{{ .Values.contextPath }}/login.jsp", port: http}
+            periodSeconds: 10
+            failureThreshold: 60
+          readinessProbe:
+            httpGet: {path: "{{ .Values.contextPath }}/login.jsp", port: http}
+            periodSeconds: 15
+          resources: {{- toYaml .Values.resources | nindent 12 }}

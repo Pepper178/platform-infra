@@ -1,1 +1,29 @@
-# Values for the in-house Ranger chart. Filled in task 12.
+# In-house Ranger chart (platform-infra/.charts/ranger). Overridden by values/base|dev/ranger.yaml.
+image:
+  repository: ghcr.io/pepper178/ranger-admin
+  tag: ""                       # set in values/dev/ranger.yaml
+  pullPolicy: IfNotPresent
+contextPath: /ranger             # served at https://<host>/ranger and http://ranger-admin.ranger:6080/ranger
+externalUrl: ""                  # https://data-dev.pepper.io/ranger
+db:
+  host: platform-pg-rw.platform-db:5432
+  name: ranger
+  user: ranger
+  passwordSecret: {name: ranger-db, key: password}
+adminSecret: ranger-admin-passwords   # admin_password, rangerusersync_password, rangertagsync_password, keyadmin_password
+waitImage: ""                    # image with pg_isready (Postgres mirror)
+resources: {}
+
+init:                            # PostSync Job: service definition, service starrocks_dev, policies/*.json
+  enabled: true
+  serviceName: starrocks_dev
+  starrocksJdbcUrl: jdbc:mysql://starrocks-fe-service.starrocks.svc.cluster.local:9030
+  pluginSecret: ranger-plugin    # username/password used by the service's lookup config
+
+usersync:                        # CronJob: Keycloak users/groups -> Ranger
+  enabled: true
+  schedule: "*/15 * * * *"
+  image: ""                      # python mirror
+  keycloakUrl: ""                # https://data-dev.pepper.io/auth
+  realm: pepper
+  clientSecret: {name: ranger-usersync-keycloak, idKey: client_id, secretKey: client_secret}

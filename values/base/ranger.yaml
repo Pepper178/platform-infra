@@ -1,0 +1,14 @@
+# Apache Ranger (in-house chart .charts/ranger). Keys: .charts/ranger/values.yaml.
+contextPath: /ranger
+externalUrl: https://data-dev.pepper.io/ranger
+db:
+  host: platform-pg-rw.platform-db:5432
+  name: ranger
+  user: ranger
+init:
+  serviceName: starrocks_dev
+  starrocksJdbcUrl: jdbc:mysql://starrocks-fe-service.starrocks.svc.cluster.local:9030
+usersync:
+  schedule: "*/15 * * * *"
+  keycloakUrl: http://keycloak-http.keycloak/auth   # in-cluster, no TLS hop
+  realm: pepper
