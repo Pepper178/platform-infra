@@ -18,6 +18,14 @@ statsd: {enabled: false}
 createUserJob: {enabled: false}      # no FAB users: people log in through Keycloak
 triggerer:
   persistence: {enabled: false}      # logs go to s3://airflow-logs (remote logging)
+# DB migrations as an ArgoCD Sync hook. The chart's default (Helm post-install hook = ArgoCD PostSync) deadlocks:
+# the Airflow pods wait for migrations before they turn healthy, and PostSync waits for healthy pods.
+migrateDatabaseJob:
+  useHelmHooks: false
+  ttlSecondsAfterFinished: ~        # keep the Job; ArgoCD replaces it on the next sync (BeforeHookCreation)
+  jobAnnotations:
+    argocd.argoproj.io/hook: Sync
+    argocd.argoproj.io/hook-delete-policy: BeforeHookCreation
 data:
   metadataSecretName: airflow-metadata          # key "connection" (ExternalSecret)
 fernetKeySecretName: airflow-fernet-key         # key "fernet-key"
