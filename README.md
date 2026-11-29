@@ -234,6 +234,8 @@ ExternalSecret that reads the path and prints who uses it and what to do next.
 
 | Command | Does |
 |---|---|
+| `scripts/vault-secret.sh get <path> [<field>]` | show the values (all fields, or one raw value: `... \| xclip -selection clipboard`) |
+| `scripts/vault-secret.sh fields <path>` | field names only |
 | `scripts/vault-secret.sh refs <path>` | who uses `platform/<path>`: ExternalSecrets, Secrets, workloads; what applies a change |
 | `scripts/vault-secret.sh rotate <path> <field> [--length N]` | new random value (A-Za-z0-9, default 32), synced to Kubernetes |
 | `scripts/vault-secret.sh set <path> <field>` | a value you type at a hidden prompt (or pipe on stdin); creates the path if new |
@@ -241,7 +243,8 @@ ExternalSecret that reads the path and prints who uses it and what to do next.
 `<path>` is relative to the mount, e.g. `db/airflow`, `keycloak/clients/argocd`. Break-glass paths (set once at a
 service's first start) are refused unless `FORCE=1` (see the table below).
 
-Read a value (on the node): `kubectl -n <ns> get secret <name> -o jsonpath='{.data.<key>}' | base64 -d`.
+Example, the Keycloak break-glass admin: `scripts/vault-secret.sh get keycloak/admin`. Without the script (any
+Kubernetes Secret): `kubectl -n <ns> get secret <name> -o jsonpath='{.data.<key>}' | base64 -d`.
 Vault CLI as root, if you need it: `kubectl -n vault exec -it vault-0 -- sh`, `export VAULT_TOKEN=<root_token from
 bootstrap/.vault-keys.json>`, then e.g. `vault kv get -mount=platform db/airflow`.
 

@@ -78,9 +78,11 @@ Users are never stored in Git. The realm, groups, client scopes and clients come
 `KC_BOOTSTRAP_ADMIN_*`). Use it only for administration like this.
 
 ```bash
-kubectl -n keycloak get secret keycloak-admin -o jsonpath='{.data.username}' | base64 -d; echo
+scripts/vault-secret.sh get keycloak/admin          # from the repo root: username + password
+# or straight from the Kubernetes Secret:
 kubectl -n keycloak get secret keycloak-admin -o jsonpath='{.data.password}' | base64 -d; echo
 ```
+Other break-glass accounts the same way: `ranger/admin`, `starrocks/root`, `silo/root`, `polaris/root`.
 
 Add a person:
 
