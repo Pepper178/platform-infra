@@ -89,7 +89,8 @@ Data layout:
   `raw_ldz` (views over `FILES()` on `s3://ldz`).
 
 Local admin accounts exist only where a service cannot disable them; their passwords are break-glass values in Vault
-(section 6).
+(section 6). The Keycloak admin manages Keycloak only, not the other services: the three kinds of accounts and how to
+add a person are in [bootstrap/README.md](bootstrap/README.md#users).
 
 ---
 
@@ -309,7 +310,7 @@ first start from `KC_BOOTSTRAP_ADMIN_*` (Secret `keycloak-admin`); later Vault c
 
 | Task | How |
 |---|---|
-| Add a user | Keycloak admin console, realm `<realm>` ([bootstrap/README.md](bootstrap/README.md#users)). Users are never in Git. |
+| Add a user | Keycloak admin console, realm `<realm>` ([bootstrap/README.md](bootstrap/README.md#add-a-person)). Users are never in Git. |
 | Change realm, groups, OIDC clients | `manifests/keycloak/realm-*.yaml` (applied by keycloak-config-cli; groups not listed are removed). Client secrets come from Vault via `$(env:<CLIENT>_CLIENT_SECRET)`. |
 | ArgoCD access | `values/base/argo-cd.yaml` `configs.rbac` (`platform-admins` → admin, `data-engineers` → read-only). Local admin is disabled. |
 | New Postgres database/role | `values/base/cnpg-cluster.yaml` `cluster.roles` + `manifests/postgres/databases.yaml` + `role-secrets.yaml` + Vault `platform/db/<db>`. `pg_hba` only allows each role into the database with its own name (`sameuser`). |
