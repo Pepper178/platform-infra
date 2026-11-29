@@ -84,8 +84,8 @@ Data layout:
 
 - Postgres databases: `airflow`, `polaris`, `ranger`, `keycloak` (one role each) and `sample_olist` (sample source).
 - Silo buckets: `warehouse` (Iceberg; layers as namespaces `stg`, `marts`, `cube`, `rpt`), `ldz` (landed raw files),
-  `starrocks-data` (StarRocks storage volume), `airflow-logs`, `dbt-artifacts` (dbt run artifacts), `backups`
-  (nightly Postgres dumps, section 9).
+  `starrocks-data` (StarRocks storage volume), `airflow-logs`, `dbt-artifacts` (each dbt task's `target/` tarball,
+  30 days; written by platform-dags), `backups` (nightly Postgres dumps, 7 days; section 9).
 - StarRocks: catalog `warehouse` (Iceberg via Polaris), JDBC catalog `raw_olist` (to `sample_olist`), database
   `raw_ldz` (views over `FILES()` on `s3://ldz`).
 

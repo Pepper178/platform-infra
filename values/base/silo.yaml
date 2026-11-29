@@ -44,7 +44,7 @@ buckets:
   - {name: ldz, policy: none, purge: false}
   - {name: starrocks-data, policy: none, purge: false}
   - {name: airflow-logs, policy: none, purge: false}
-  - {name: dbt-artifacts, policy: none, purge: false}   # dbt run artifacts (run_results, manifest) per DAG run
+  - {name: dbt-artifacts, policy: none, purge: false}   # dbt run artifacts per task (platform-dags operator_args), 30 days
   - {name: backups, policy: none, purge: false}         # Postgres dumps (pg-dump-nightly); only user pg-backup writes here
 policies:
   - name: polaris-rw
