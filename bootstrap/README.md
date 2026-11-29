@@ -40,7 +40,9 @@ procedure is in [Building the platform](../README.md#5-building-the-platform).
 | `make argocd` | Installs ArgoCD from `.charts/argo-cd` and a read-only deploy key for platform-infra (once). | needs `gh` |
 | `make root` | Applies the app-of-apps (`apps/dev/root.yaml`). | |
 | `make vault-init` | Initialises/unseals Vault, generates every secret, policies and roles, the platform-dags git-sync deploy key. Idempotent. | prompts for the GHCR read token; writes `.vault-keys.json` |
-| `make vault-unseal` | Unseals Vault from `.vault-keys.json`. **After every reboot.** | |
+| `make vault-unseal` | Unseals Vault from `.vault-keys.json` and lifts the cordon left by `make stop`. **After every reboot** (or use `make start`). | |
+| `make stop` | Stops the whole platform cleanly, data kept: Vault snapshot, drain (every pod stops with its grace period), stop k3s. Asks first. ([Stop, start and reboot](../README.md#54-stop-start-and-reboot)) | sudo; `YES=1`, `NO_BACKUP=1` |
+| `make start` | After `make stop` or a reboot: starts k3s, uncordons the node, unseals Vault, waits until all apps are Healthy. | sudo; `WAIT_MINUTES=30` |
 | `make vault-backup` | Vault raft snapshot **now**, saved to `bootstrap/vault-snapshots/` (or `VAULT_BACKUP_DIR`). Copy it off the machine. Restoring needs `.vault-keys.json` ([Restore Vault](../README.md#106-restore-vault)). | |
 | `make seed-samples [LOAD_DATE=yyyy-mm-dd]` | Loads the sample data ([Sample data](../README.md#11-sample-data)). | needs a Kaggle token |
 | `make vendor [SVC=<svc>]` | Re-vendors charts from `charts.lock.yaml`. | |

@@ -6,6 +6,14 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 KEYS="$HERE/.vault-keys.json"
 [[ -f "$KEYS" ]] || { echo "vault-unseal: $KEYS not found" >&2; exit 1; }
 
+# `make stop` leaves the node cordoned and marked; lift that first (also when the machine was rebooted instead of
+# `make start`), otherwise no pod, Vault included, can start.
+for node in $(kubectl get nodes -o json | jq -r '.items[] | select(.metadata.annotations["data-platform/stopped-by"]) | .metadata.name'); do
+  kubectl uncordon "$node" >/dev/null
+  kubectl annotate node "$node" data-platform/stopped-by- >/dev/null
+  echo "vault-unseal: node $node uncordoned (it was stopped by make stop)"
+done
+
 kubectl -n vault wait --for=jsonpath='{.status.phase}'=Running pod/vault-0 --timeout=300s >/dev/null
 # Wait until Vault answers (a freshly started pod may not yet), and act only on an explicit answer.
 sealed=""
