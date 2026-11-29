@@ -78,7 +78,7 @@ for db in airflow polaris ranger keycloak raw_reader; do
 done
 
 U=silo-root P="$(pw 40)" j username=U password=P | kv_put_new silo/root
-for u in polaris starrocks ldz-reader ldz-writer airflow pg-backup; do
+for u in polaris starrocks ldz-reader ldz-writer airflow pg-backup vault-backup; do
   A="$u" S="$(pw 40)" j access_key=A secret_key=S | kv_put_new "silo/$u"
 done
 
@@ -145,6 +145,7 @@ declare -A SHARED=(
   [ranger]="db/ranger keycloak/clients/ranger keycloak/usersync"
   [keycloak]="db/keycloak"
   [storage]="silo/* keycloak/clients/silo"
+  [vault]="silo/vault-backup"          # vault-snapshot-nightly uploads to s3://backups/vault
   [argocd]="keycloak/clients/argocd"
   [cert-manager]="pki/root-ca"
 )
@@ -169,5 +170,13 @@ done
   printf 'vault write auth/kubernetes/role/polaris-bootstrap bound_service_account_names=polaris-bootstrap bound_service_account_namespaces=polaris policies=polaris-bootstrap audience=vault ttl=10m >/dev/null\n'
 } | vsh
 log "policy+role polaris-bootstrap (write-back)"
+
+# Snapshot role: vault-snapshot-nightly (namespace vault) may take raft snapshots and nothing else.
+{ printf "vault policy write vault-snapshot - >/dev/null <<'__HCL__'\n"
+  printf 'path "sys/storage/raft/snapshot" { capabilities = ["read"] }\n'
+  printf '__HCL__\n'
+  printf 'vault write auth/kubernetes/role/vault-snapshot bound_service_account_names=vault-snapshot bound_service_account_namespaces=vault policies=vault-snapshot audience=vault ttl=15m >/dev/null\n'
+} | vsh
+log "policy+role vault-snapshot"
 
 log "done."
