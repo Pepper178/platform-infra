@@ -85,3 +85,10 @@ extraEnv:
     value: us-east-1
   - name: JAVA_OPTS_APPEND
     value: "-Djavax.net.ssl.trustStore=/truststore/cacerts -Djavax.net.ssl.trustStorePassword=changeit"
+
+# Cold start (node reboot): every service starts at once (load avg ~30) and Quarkus needs well over the default
+# 5 s + 3x10 s before /q/health/live answers, so liveness kept killing Polaris in a loop. The chart has no
+# startupProbe, so give liveness the room instead (readiness still gates traffic).
+livenessProbe:
+  initialDelaySeconds: 90
+  failureThreshold: 6
