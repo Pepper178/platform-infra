@@ -78,7 +78,7 @@ for db in airflow polaris ranger keycloak raw_reader; do
 done
 
 U=silo-root P="$(pw 40)" j username=U password=P | kv_put_new silo/root
-for u in polaris starrocks ldz-reader ldz-writer airflow; do
+for u in polaris starrocks ldz-reader ldz-writer airflow pg-backup; do
   A="$u" S="$(pw 40)" j access_key=A secret_key=S | kv_put_new "silo/$u"
 done
 
@@ -138,7 +138,7 @@ fi
 # ---------------------------------------------------------------- 7. policies + kubernetes roles
 # Each namespace reads platform/<ns>/* plus the shared paths below, plus the GHCR pull secret.
 declare -A SHARED=(
-  [platform-db]="db/* silo/airflow"   # silo/airflow: pg-dump-nightly writes to dbt-artifacts
+  [platform-db]="db/* silo/pg-backup"  # silo/pg-backup: pg-dump-nightly writes to s3://backups
   [airflow]="db/airflow starrocks/dbt silo/airflow keycloak/clients/airflow"
   [polaris]="db/polaris silo/polaris keycloak/clients/polaris"
   [starrocks]="polaris/starrocks silo/starrocks silo/ldz-reader db/raw_reader ranger/plugins keycloak/clients/starrocks"
