@@ -84,7 +84,8 @@ Data layout:
 
 - Postgres databases: `airflow`, `polaris`, `ranger`, `keycloak` (one role each) and `sample_olist` (sample source).
 - Silo buckets: `warehouse` (Iceberg; layers as namespaces `stg`, `marts`, `cube`, `rpt`), `ldz` (landed raw files),
-  `starrocks-data` (StarRocks storage volume), `airflow-logs`, `dbt-artifacts` (+ nightly Postgres dumps).
+  `starrocks-data` (StarRocks storage volume), `airflow-logs`, `dbt-artifacts` (dbt run artifacts), `backups`
+  (nightly Postgres dumps, section 9).
 - StarRocks: catalog `warehouse` (Iceberg via Polaris), JDBC catalog `raw_olist` (to `sample_olist`), database
   `raw_ldz` (views over `FILES()` on `s3://ldz`).
 
@@ -105,7 +106,7 @@ add a person are in [bootstrap/README.md](bootstrap/README.md#users).
 | `apps/dev/` | ArgoCD Applications (app-of-apps; `root.yaml` manages the rest). | yes |
 | `manifests/<area>/` | Plain manifests; one Application `manifests-<area>` per folder (kustomize when a `kustomization.yaml` exists). | yes |
 | `bootstrap/` | Makefile + scripts to build the platform on an empty machine ([bootstrap/README.md](bootstrap/README.md)). | yes |
-| `scripts/` | Tooling: vendoring, rendering, CI checks, sample data, `vault-secret.sh`, `starrocks-token.sh`, `check-fe-log-secrets.sh`. | yes |
+| `scripts/` | Tooling: vendoring, rendering, CI checks, sample data, `vault-secret.sh`, `pg-restore-check.sh`, `pg-restore.sh`, `starrocks-token.sh`, `check-fe-log-secrets.sh`. | yes |
 | `samples/olist/` | Sample-data schema. The data itself (`samples/.data/`) is never committed. | yes |
 | `images.lock.yaml` | Latest image pushed by platform-images CI, per package. Written by CI; ArgoCD ignores it. | no |
 
@@ -139,7 +140,7 @@ Run from `bootstrap/` on the node. Total about 45 minutes, most of it ArgoCD rol
 | 4 | `make root` | Applies the app-of-apps; ArgoCD deploys everything wave by wave and stops at Vault (wave 5). |
 | 5 | `make vault-init` | Initialises and unseals Vault, generates every secret, writes policies and roles, registers the platform-dags deploy key. Prompts for the GHCR read token. Safe to re-run (never overwrites). |
 | 6 | wait | All Applications Synced/Healthy: `kubectl -n argocd get applications`. |
-| 7 | `make seed-samples` | Loads the Olist sample data (needs a Kaggle token; section 9). |
+| 7 | `make seed-samples` | Loads the Olist sample data (needs a Kaggle token; section 10). |
 | 8 | first user | Create yourself in Keycloak ([bootstrap/README.md](bootstrap/README.md#users)). |
 
 GHCR read token: a classic personal access token with **only** `read:packages`
@@ -316,7 +317,7 @@ first start from `KC_BOOTSTRAP_ADMIN_*` (Secret `keycloak-admin`); later Vault c
 | New Postgres database/role | `values/base/cnpg-cluster.yaml` `cluster.roles` + `manifests/postgres/databases.yaml` + `role-secrets.yaml` + Vault `platform/db/<db>`. `pg_hba` only allows each role into the database with its own name (`sameuser`). |
 | New bucket / S3 user | `values/base/silo.yaml` (`buckets`, `policies`, `users`) + Vault `platform/silo/<user>`. |
 | Polaris catalog roles / principals | `manifests/polaris/polaris-bootstrap.py`. New principals' credentials are written back to Vault. |
-| StarRocks native users, catalogs, raw views, security integrations | `manifests/starrocks/starrocks-init.sh`. Quote the reserved word `` `cube` ``. Never `ALTER CATALOG` (section 10). |
+| StarRocks native users, catalogs, raw views, security integrations | `manifests/starrocks/starrocks-init.sh`. Quote the reserved word `` `cube` ``. Never `ALTER CATALOG` (section 11). |
 | Who may read/write what in StarRocks | Ranger policies in `.charts/ranger/files/policies/*.json` (*Data access* below). No `GRANT`s. |
 | New raw source: database | A JDBC `CREATE EXTERNAL CATALOG` in `starrocks-init.sh` through its `catalog()` helper (the driver is in the FE and CN images), a read-only Postgres role + Vault path, a Ranger policy for `dbt` (and `data-engineers`), a `sources:` entry in the dbt project. |
 | New raw source: files | Land them in `s3://ldz/<source>/<dataset>/load_date=<date>/` with a stamped `load_date` column (see `scripts/seed-samples.sh`), add a `raw_ldz` view in `starrocks-init.sh` (views can only be created once files exist), add it to the dbt sources. |
@@ -324,7 +325,8 @@ first start from `KC_BOOTSTRAP_ADMIN_*` (Secret `keycloak-admin`); later Vault c
 | Airflow access per group | Keycloak client roles of `airflow` per group in `realm-*.yaml`. Permissions are created by the `airflow-keycloak-authz` PostSync Job. |
 | DAGs and dbt models | platform-dags; Airflow git-syncs its branch `deploy/dev` (main + dbt manifest, written by its CI). |
 | Airflow pools | `manifests/airflow/airflow-pools-configmap.yaml` (`pools.json`); the `airflow-pools` PostSync Job imports it on every change. |
-| Backups | CronJob `pg-dump-nightly` (02:00 UTC) → `s3://dbt-artifacts/backups/<db>/<date>.sql.gz`, newest 7 kept. Run now: `kubectl -n platform-db create job --from=cronjob/pg-dump-nightly pgdump-manual`. |
+| Backups, restore | Section 9. |
+| Bucket lifecycle rules (expiry) | `manifests/storage/<bucket>-lifecycle.json` + the ConfigMap list in `manifests/storage/kustomization.yaml`; applied by the `silo-bucket-lifecycle` PostSync Job. |
 
 ### Keycloak realm (`manifests/keycloak/realm-<realm>.yaml`)
 
@@ -428,7 +430,70 @@ rebase-merge (linear history). CODEOWNERS covers `values/` and `.charts/`.
 
 ---
 
-## 9. Sample data
+## 9. Backups and restore
+
+### What is backed up
+
+| What | How | Where | Kept |
+|---|---|---|---|
+| Postgres: `airflow`, `polaris`, `ranger`, `keycloak`, `sample_olist` | CronJob `pg-dump-nightly` (02:00 UTC), plain `pg_dump --no-owner`, gzip | `s3://backups/postgres/<db>/<yyyy-mm-dd>.sql.gz` | 7 days (bucket lifecycle rule) |
+
+- **Access:** only the Silo user `pg-backup` (Vault `silo/pg-backup`, policy `backup-write`) writes there: upload and
+  read, **no delete**. A leaked key can add files but never destroy backups; old dumps expire through the lifecycle
+  rule (`manifests/storage/backups-lifecycle.json`; change `Days` there, the `manifests-storage` app applies it).
+  No other service user can read or change `backups`.
+- **Run a backup now:** `kubectl -n platform-db create job --from=cronjob/pg-dump-nightly pgdump-now`
+  (a second dump on the same day replaces that day's file).
+- **Not backed up (know the limits):**
+  - Everything lives on the one node: Silo stores the dumps on the same disk as Postgres. Losing the disk or the
+    machine loses both. For real disaster recovery, copy `s3://backups` to storage outside the node.
+  - Granularity is one day: a restore loses what changed since the last dump.
+  - Vault's data, Silo's other buckets (Iceberg warehouse, landed files), StarRocks metadata are not backed up. The
+    warehouse can be rebuilt by dbt from the sources; Vault cannot (keep `bootstrap/.vault-keys.json` and consider
+    `vault operator raft snapshot save`).
+
+### Check that backups restore (do it monthly, and after changing the backup job)
+
+`scripts/pg-restore-check.sh [--date yyyy-mm-dd] [<db> ...]` restores each dump (newest by default) into a scratch
+database next to the real one, compares tables and row counts with the live database, and drops the scratch
+database. It only reads the real databases. Example result:
+
+```
+airflow       dump 2026-11-29: restored OK, tables 68/68, rows 1009 (live now 1009)
+sample_olist  dump 2026-11-29: restored OK, tables 9/9, rows 1550922 (live now 1550922)
+```
+
+Row counts differ a little for busy databases (the dump is from last night); a missing table or a failed restore
+makes the script exit 1.
+
+### Restore a database
+
+`scripts/pg-restore.sh <db> [--date yyyy-mm-dd] --yes` replaces a database with a backup, without dropping anything:
+
+1. restores the dump into a new database `<db>_restore`, as `<db>`'s owner role (the application keeps owning its
+   tables);
+2. disconnects every client of `<db>`;
+3. renames `<db>` → `<db>_before_restore_<yyyymmddhhmm>` and `<db>_restore` → `<db>`.
+
+| Database | Used by | Notes |
+|---|---|---|
+| `airflow` | Airflow (`airflow` namespace) | pause DAGs first, so no runs write during the restore |
+| `keycloak` | Keycloak | users, sessions, credentials of the realm |
+| `polaris` | Polaris | Iceberg catalog metadata: must match the files in `s3://warehouse` |
+| `ranger` | Ranger admin | policies come back from Git anyway (`ranger-init`); users from `ranger-usersync` |
+| `sample_olist` | StarRocks `raw_olist` catalog | sample data: `make seed-samples` reloads it too |
+
+- Services reconnect by themselves after the swap (tested with Ranger and StarRocks). Writes made between the dump
+  and the swap are lost; to avoid writes *during* the restore, stop the users first. ArgoCD self-heal undoes
+  `kubectl scale`, so for a planned restore pause the app's auto-sync (and root's) in the ArgoCD UI, or accept the
+  short window.
+- Afterwards: check the service, then drop the old copy (as the Postgres superuser):
+  `kubectl -n platform-db exec platform-pg-1 -c postgres -- psql -c 'drop database <db>_before_restore_<stamp>'`.
+- Going back: rename the databases the other way round (`alter database ... rename to ...`).
+
+---
+
+## 10. Sample data
 
 `make -C bootstrap seed-samples [LOAD_DATE=yyyy-mm-dd]` (default: today) needs a Kaggle credential on the machine
 (`~/.kaggle/kaggle.json`, or `KAGGLE_USERNAME`+`KAGGLE_KEY`, or `KAGGLE_API_TOKEN`) and accepted dataset terms for
@@ -438,7 +503,7 @@ to re-run), lands the marketing CSVs in `ldz/olist_marketing/*/load_date=<date>/
 
 ---
 
-## 10. Troubleshooting
+## 11. Troubleshooting
 
 | Symptom | Fix |
 |---|---|

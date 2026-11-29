@@ -15,7 +15,7 @@ Everything needed to build the platform on an empty machine. All commands run fr
 | `make root` | Applies the app-of-apps (`apps/dev/root.yaml`). | |
 | `make vault-init` | Initialises/unseals Vault, generates every secret, policies and roles, the platform-dags git-sync deploy key. Idempotent. | prompts for the GHCR read token; writes `.vault-keys.json` |
 | `make vault-unseal` | Unseals Vault from `.vault-keys.json`. **After every reboot.** | |
-| `make seed-samples [LOAD_DATE=yyyy-mm-dd]` | Loads the sample data (main README, section 9). | needs a Kaggle token |
+| `make seed-samples [LOAD_DATE=yyyy-mm-dd]` | Loads the sample data (main README, section 10). | needs a Kaggle token |
 | `make vendor [SVC=<svc>]` | Re-vendors charts from `charts.lock.yaml`. | |
 | `make helm-up SVC=<svc>` | Manual Helm deploy with the layered values (debugging, or before ArgoCD exists). | |
 
