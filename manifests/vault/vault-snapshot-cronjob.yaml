@@ -1,0 +1,71 @@
+# Nightly Vault raft snapshot -> s3://backups/vault/<yyyy-mm-dd>.snap (Silo user vault-backup: upload/read, no delete;
+# kept 30 days by the bucket lifecycle rule in manifests/storage/). The CronJob logs in with its own Kubernetes auth
+# role vault-snapshot (policy: read sys/storage/raft/snapshot, nothing else; bootstrap/vault-init.sh).
+# A snapshot is encrypted with Vault's keys: restoring it needs the unseal key of THIS Vault (.vault-keys.json).
+# Copy off the cluster: make -C bootstrap vault-backup. Restore test: scripts/vault-restore-check.sh.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: vault-snapshot
+  namespace: vault
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: vault-snapshot-nightly
+  namespace: vault
+spec:
+  schedule: "15 2 * * *"
+  timeZone: Etc/UTC
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      backoffLimit: 2
+      ttlSecondsAfterFinished: 86400
+      template:
+        spec:
+          restartPolicy: Never
+          serviceAccountName: vault-snapshot
+          automountServiceAccountToken: false
+          securityContext: {runAsNonRoot: true, runAsUser: 100, runAsGroup: 1000, fsGroup: 1000}
+          volumes:
+            - {name: tools, emptyDir: {}}
+            - {name: work, emptyDir: {}}
+            - name: token          # ServiceAccount token for Vault's Kubernetes auth (audience vault)
+              projected:
+                sources:
+                  - serviceAccountToken: {audience: vault, expirationSeconds: 600, path: token}
+          initContainers:
+            - name: mc
+              image: ghcr.io/pepper178/mc:RELEASE.2026-11-12T00-00-00Z-348f22e
+              command: [/usr/bin/cp, /usr/bin/mc, /tools/mc]
+              volumeMounts: [{name: tools, mountPath: /tools}]
+          containers:
+            - name: snapshot
+              image: ghcr.io/pepper178/vault:2.0.4-348f22e
+              env:
+                - {name: VAULT_ADDR, value: "http://vault.vault:8200"}
+                - {name: HOME, value: /work}
+                - {name: MC_CONFIG_DIR, value: /work/.mc}
+              envFrom:
+                - secretRef: {name: vault-backup-s3}
+              command: [/bin/sh, -ceu]
+              args:
+                - |
+                  VAULT_TOKEN="$(vault write -field=token auth/kubernetes/login role=vault-snapshot jwt=@/var/run/vault/token)"
+                  export VAULT_TOKEN
+                  d="$(date -u +%F)"
+                  vault operator raft snapshot save /work/vault.snap
+                  vault token revoke -self >/dev/null
+                  export MC_HOST_silo="http://${AWS_ACCESS_KEY_ID}:${AWS_SECRET_ACCESS_KEY}@silo.storage:9000"
+                  /tools/mc cp --quiet /work/vault.snap "silo/backups/vault/$d.snap" >/dev/null
+                  echo "vault snapshot $(wc -c < /work/vault.snap) bytes -> s3://backups/vault/$d.snap"
+                  rm -f /work/vault.snap
+              volumeMounts:
+                - {name: tools, mountPath: /tools}
+                - {name: work, mountPath: /work}
+                - {name: token, mountPath: /var/run/vault, readOnly: true}
+              resources:
+                requests: {cpu: 50m, memory: 64Mi}
