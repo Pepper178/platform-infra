@@ -1,71 +1,107 @@
 # Bootstrap
 
-All commands run from `platform-infra/bootstrap/`.
+Everything needed to build the platform on an empty machine. All commands run from `platform-infra/bootstrap/`
+(or `make -C bootstrap <target>` from the repo root). Placeholders (`<host>`, `<node-ip>`, `<org>`, `<realm>`,
+`<data-dir>`) are explained in the [main README](../README.md#0-installation-specific-values).
 
-| Step | Command | Notes |
+## Targets
+
+| Target | Does | Notes |
 |---|---|---|
-| 1 | `make cluster` | Installs k3s (pinned, Traefik disabled, data dir `/data/k3s`). Asks for sudo. |
-| 2 | `make ca` | Creates `Pepper Root CA` in `bootstrap/ca/` (gitignored). Prints import steps. |
-| 3 | `make helm-up SVC=traefik` | Only before ArgoCD exists; ArgoCD adopts it in task 02. |
+| `make cluster` | Node pull credentials for GHCR (runs `make registry` when missing), then pinned k3s: Traefik disabled, data in `<data-dir>`, system images from `ghcr.io/<org>`. | sudo; prompts for the GHCR read token |
+| `make registry` | Writes `/etc/rancher/k3s/registries.yaml` (root-only) from Vault, else prompts. `RESTART_K3S=1` applies it now. | sudo |
+| `make ca` | Creates the root CA in `bootstrap/ca/` (gitignored). Never overwrites an existing CA. | |
+| `make argocd` | Installs ArgoCD from `.charts/argo-cd` and a read-only deploy key for platform-infra (once). | needs `gh` |
+| `make root` | Applies the app-of-apps (`apps/dev/root.yaml`). | |
+| `make vault-init` | Initialises/unseals Vault, generates every secret, policies and roles, the platform-dags git-sync deploy key. Idempotent. | prompts for the GHCR read token; writes `.vault-keys.json` |
+| `make vault-unseal` | Unseals Vault from `.vault-keys.json`. **After every reboot.** | |
+| `make seed-samples [LOAD_DATE=yyyy-mm-dd]` | Loads the sample data (main README, section 9). | needs a Kaggle token |
+| `make vendor [SVC=<svc>]` | Re-vendors charts from `charts.lock.yaml`. | |
+| `make helm-up SVC=<svc>` | Manual Helm deploy with the layered values (debugging, or before ArgoCD exists). | |
 
-`export KUBECONFIG=/etc/rancher/k3s/k3s.yaml` before using `kubectl`/`helm`.
+Order for a new installation: `cluster` → `ca` → `argocd` → `root` → `vault-init` → wait for all apps Healthy →
+`seed-samples` → create your user (below). Then `export KUBECONFIG=/etc/rancher/k3s/k3s.yaml` before `kubectl`/`helm`.
 
-## DNS: making `data-dev.pepper.io` resolve to the node
+**Keep in a password manager:** `bootstrap/.vault-keys.json` (Vault unseal key + root token), `bootstrap/ca/` (root
+CA certificate and key), the GHCR read token. They exist only on the node and are gitignored.
 
-Everything is served on one host, `https://data-dev.pepper.io/<service>`. The name must resolve
-to the node's LAN IP (dev node: `192.168.254.100`) on every machine you use. Pick one:
+## DNS: making `<host>` resolve to the node
+
+Everything is served on one host, `https://<host>/<service>`. The name must resolve to `<node-ip>` on every machine
+you use. Pick one:
 
 **Option A: internal DNS / router record (recommended for more than one machine)**
 
-Add an A record on your router or internal DNS server (Pi-hole, dnsmasq, AdGuard, Windows DNS, ...):
+An A record on your router or internal DNS server (Pi-hole, dnsmasq, AdGuard, Windows DNS, ...):
 
 ```
-data-dev.pepper.io.  A  192.168.254.100
+<host>.  A  <node-ip>
 ```
 
-dnsmasq example: `address=/data-dev.pepper.io/192.168.254.100`.
+dnsmasq example: `address=/<host>/<node-ip>`.
 
 **Option B: hosts file (per machine)**
 
 ```
-192.168.254.100  data-dev.pepper.io
+<node-ip>  <host>
 ```
 
-- Linux/macOS: `/etc/hosts` (sudo). On the node itself `127.0.0.1` also works.
+- Linux/macOS: `/etc/hosts` (sudo). On the node itself use `<node-ip>` too, not `127.0.0.1`: admin routes check the
+  source address.
 - Windows: `C:\Windows\System32\drivers\etc\hosts` (editor as Administrator).
 
-Check: `curl -k https://data-dev.pepper.io/` returns Traefik's `404 page not found`.
+Check: `curl -k https://<host>/` returns Traefik's `404 page not found`.
 
-Pods inside the cluster resolve the same name via a CoreDNS rewrite to Traefik (task 03).
+Pods inside the cluster resolve the same name through a CoreDNS rewrite to Traefik (`manifests/pki/coredns-custom.yaml`),
+so services can call each other on the public URL.
+
+Admin-only routes (`/silo`, `/ranger`, `/starrocks`, TCP 9030) accept only `<admin-cidr>` and the node itself:
+`manifests/routing/middlewares.yaml`.
 
 ## Root CA
 
-`make ca` writes `bootstrap/ca/pepper-root-ca.{crt,key}`. It never overwrites an existing CA.
-Import the `.crt` into your OS/browser trust store (instructions are printed by `make ca`).
-Back up `bootstrap/ca/` in your password manager; task 03 uploads it to Vault `platform/pki/root-ca`.
+`make ca` writes the CA certificate and key to `bootstrap/ca/` and never overwrites an existing CA. Rebuilding? Put
+your backed-up `bootstrap/ca/` back **before** `make ca` so clients keep trusting the platform. `make vault-init`
+uploads it to Vault (`platform/pki/root-ca`); cert-manager issues the host certificate from it, trust-manager puts the
+CA bundle in every namespace.
 
-## Users (Keycloak realm `pepper`)
+Import the `.crt` into the OS/browser trust store of every machine that opens the UIs (instructions printed by
+`make ca`), and into DBeaver/JDBC trust stores for SQL over TLS.
 
-Users are never stored in Git. Realm, groups, client scopes and clients come from
-`manifests/keycloak/realm-pepper.yaml` (applied by keycloak-config-cli); people are added by hand:
+## Users
 
-1. Open `https://data-dev.pepper.io/auth/admin/` and log in with the break-glass admin
-   (`platform/keycloak/admin` in Vault). Use it only for this kind of administration.
-2. Switch to realm **pepper** (top-left realm selector) -> **Users** -> **Create new user**.
-   Fill username, email, first/last name; tick **Email verified**.
-3. **Credentials** tab -> **Set password**: a temporary password, **Temporary = On**
-   (Keycloak then forces the "Update Password" required action on first login).
-4. **Groups** tab -> **Join group**: one of `platform-admins`, `data-engineers`, `analysts`.
+Users are never stored in Git. The realm, groups, client scopes and clients come from `manifests/keycloak/realm-*.yaml`
+(applied by keycloak-config-cli); people are added by hand.
+
+**Break-glass admin** (realm `master`): created by Keycloak on its first start from the Vault path
+`platform/keycloak/admin` (generated by `make vault-init`, delivered as Secret `keycloak-admin`, passed as
+`KC_BOOTSTRAP_ADMIN_*`). Use it only for administration like this.
+
+```bash
+kubectl -n keycloak get secret keycloak-admin -o jsonpath='{.data.username}' | base64 -d; echo
+kubectl -n keycloak get secret keycloak-admin -o jsonpath='{.data.password}' | base64 -d; echo
+```
+
+Add a person:
+
+1. Open `https://<host>/auth/admin/` and log in with the break-glass admin.
+2. Realm selector (top left): switch from **master** to **`<realm>`**. Users in `master` cannot log in to the platform.
+3. **Users** → **Create new user**: username (also their StarRocks SQL user name), email, first/last name,
+   **Email verified** on, **Join groups**: one of the groups below. **Create**.
+4. **Credentials** → **Set password**: a temporary password, **Temporary = On** (Keycloak forces a new password at
+   first login). Recommend 2FA (account page → *Signing in* → authenticator app), especially for `platform-admins`
+   (not enforced by the realm today).
+5. The person checks the login at `https://<host>/auth/realms/<realm>/account`.
 
 | Group | Gets |
 |---|---|
-| `platform-admins` | admin in every UI (ArgoCD `role:admin`, Silo `consoleAdmin`, ...) |
-| `data-engineers` | build and run pipelines; read-only in ArgoCD, `readwrite` in Silo |
-| `analysts` | read curated data (`warehouse.cube`, `warehouse.rpt`) |
+| `platform-admins` | admin everywhere (ArgoCD `role:admin`, Airflow Admin, Silo `consoleAdmin`, all data in StarRocks) |
+| `data-engineers` | build and run pipelines: ArgoCD read-only, Airflow User, Silo `readwrite`, read all data in StarRocks |
+| `analysts` | Airflow Viewer; read curated data in StarRocks (`warehouse.cube`, `warehouse.rpt`) |
 
-StarRocks (SQL) access follows the group within ~15 minutes (CronJob `ranger-usersync` mirrors Keycloak into
-Ranger); no change in Ranger or StarRocks is needed. SQL login: `scripts/starrocks-token.sh`, see the main README
-(*Data access*).
+UIs pick up group changes at the next login. StarRocks (SQL) access follows within ~15 minutes (`ranger-usersync`
+mirrors Keycloak into Ranger); run it now: `kubectl -n ranger create job --from=cronjob/ranger-usersync usersync-now`.
+SQL login: `scripts/starrocks-token.sh` (main README, *Data access*).
 
-Break-glass admin password:
-`kubectl -n keycloak get secret keycloak-admin -o jsonpath='{.data.password}' | base64 -d`
+Remove a person: disable or delete them in Keycloak. Their UI sessions end at expiry; SQL group access is removed at
+the next usersync.
