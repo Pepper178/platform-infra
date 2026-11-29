@@ -311,7 +311,7 @@ first start from `KC_BOOTSTRAP_ADMIN_*` (Secret `keycloak-admin`); later Vault c
 | Task | How |
 |---|---|
 | Add a user | Keycloak admin console, realm `<realm>` ([bootstrap/README.md](bootstrap/README.md#add-a-person)). Users are never in Git. |
-| Change realm, groups, OIDC clients | `manifests/keycloak/realm-*.yaml` (applied by keycloak-config-cli; groups not listed are removed). Client secrets come from Vault via `$(env:<CLIENT>_CLIENT_SECRET)`. |
+| Change realm, groups, OIDC clients; rename the realm; add a realm | `manifests/keycloak/realm-<realm>.yaml`: see *Keycloak realm* below. |
 | ArgoCD access | `values/base/argo-cd.yaml` `configs.rbac` (`platform-admins` → admin, `data-engineers` → read-only). Local admin is disabled. |
 | New Postgres database/role | `values/base/cnpg-cluster.yaml` `cluster.roles` + `manifests/postgres/databases.yaml` + `role-secrets.yaml` + Vault `platform/db/<db>`. `pg_hba` only allows each role into the database with its own name (`sameuser`). |
 | New bucket / S3 user | `values/base/silo.yaml` (`buckets`, `policies`, `users`) + Vault `platform/silo/<user>`. |
@@ -325,6 +325,58 @@ first start from `KC_BOOTSTRAP_ADMIN_*` (Secret `keycloak-admin`); later Vault c
 | DAGs and dbt models | platform-dags; Airflow git-syncs its branch `deploy/dev` (main + dbt manifest, written by its CI). |
 | Airflow pools | `manifests/airflow/airflow-pools-configmap.yaml` (`pools.json`); the `airflow-pools` PostSync Job imports it on every change. |
 | Backups | CronJob `pg-dump-nightly` (02:00 UTC) → `s3://dbt-artifacts/backups/<db>/<date>.sql.gz`, newest 7 kept. Run now: `kubectl -n platform-db create job --from=cronjob/pg-dump-nightly pgdump-manual`. |
+
+### Keycloak realm (`manifests/keycloak/realm-<realm>.yaml`)
+
+The realm definition in code: everything about SSO **except the people**. The file name carries the realm's name.
+
+| Section | Defines |
+|---|---|
+| top (`realm`, `enabled`, `sslRequired`, `bruteForceProtected`, ...) | the realm and its security settings |
+| `groups` | `platform-admins`, `data-engineers`, `analysts`, and what each gets in services (`clientRoles` for Airflow, `attributes` such as the Silo `policy`) |
+| `roles.client.airflow` | the role names Airflow's auth manager looks for (`Viewer` ... `SuperAdmin`) |
+| `clientScopes` | the `groups` scope: puts a `groups` claim in every token (ArgoCD, Ranger, Silo, ... read it) |
+| `clients` | one OIDC client per service (redirect URLs, allowed flows, extra claims), plus `starrocks-cli` (SQL tokens, device flow) and `ranger-usersync` (machine account) |
+| `users` | **only** service accounts (`service-account-ranger-usersync` and its read-only role), never people |
+
+- **No secrets in it:** client secrets are written `$(env:<CLIENT>_CLIENT_SECRET)` and filled in at run time from
+  Vault (`keycloak/clients/<name>`) through the Secret `keycloak-client-secrets` (`manifests/keycloak/secrets.yaml`).
+- **How it is applied:** every sync of `manifests-keycloak` runs the PostSync Job `keycloak-config-cli`
+  (`config-cli-job.yaml`). It logs in with the Keycloak admin, substitutes the secrets and makes Keycloak match the
+  file. It imports every file of the ConfigMap built in `kustomization.yaml` (`IMPORT_FILES_LOCATIONS=/config/*`),
+  on every run (import cache off, so rotated client secrets get through).
+- **Groups are fully managed** (`IMPORT_MANAGED_GROUP=full`): a group removed from the file is deleted in Keycloak.
+- **Don't change in the console** what the file defines (clients, groups, realm settings): the next sync overwrites
+  it. The console is for people only ([bootstrap/README.md](bootstrap/README.md#add-a-person)).
+
+When to edit it (PR → merge → ArgoCD applies it):
+
+- **New service with SSO:** add a client (copy a similar one); its secret: a line in `bootstrap/vault-init.sh`
+  (`keycloak/clients/<name>`), `make vault-init`, and the env key in the `keycloak-client-secrets` ExternalSecret.
+- **Change what a group gets in a service:** the group's `clientRoles` / `attributes`.
+- **New group:** add it here, then grant it access in each service (Ranger policies, ArgoCD RBAC, Airflow roles).
+
+**Rename the platform's realm** (e.g. a new installation): every service is configured for **one** realm, so rename
+it instead of copying it.
+
+1. Rename the file to `realm-<new>.yaml` and set `realm: <new>` in it.
+2. `kustomization.yaml`: the ConfigMap `name` and `files`; `config-cli-job.yaml`: the ConfigMap volume name.
+3. Every reference to the realm: the `<realm>` row of section 0 lists them
+   (`git grep -n 'realms/<old>\|realm: <old>\|realm=<old>\|KEYCLOAK_REALM'`).
+4. PR, merge. The old realm is not deleted automatically: remove it in the console once nothing uses it. People are
+   per realm: re-create them in the new one.
+
+**Add a second realm** (another team, tenant or app with its own users). The platform's UIs keep using `<realm>`; a
+second realm is a separate set of users, groups and clients.
+
+1. Copy the file to `realm-<new>.yaml`, set `realm: <new>`, keep only the groups and clients it needs (the file is
+   the truth: what stays is what exists).
+2. Give its clients **their own secrets**: new env names (`$(env:<NEW>_<CLIENT>_CLIENT_SECRET)`), new Vault paths in
+   `vault-init.sh` (e.g. `keycloak/clients/<new>-<client>`), the env keys in the `keycloak-client-secrets`
+   ExternalSecret, then `make vault-init`. Never reuse another realm's secret.
+3. Add the file to the ConfigMap in `kustomization.yaml` (`files: [realm-<realm>.yaml, realm-<new>.yaml]`); the Job
+   needs no change.
+4. PR, merge; the next sync creates the realm. Add its people in the console (switch the realm selector to it).
 
 ### Data access: Ranger + StarRocks
 
