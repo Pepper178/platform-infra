@@ -105,6 +105,7 @@ You never create the realm by hand. `manifests/keycloak/realm-*.yaml` (realm `<r
 clients, group → Airflow roles) is applied by the `keycloak-config-cli` Job on every sync of `manifests-keycloak`.
 Change groups or clients there (PR); groups not listed in the file are removed. **People are the only thing created
 by hand**, because users never go into Git.
+What the file contains, renaming the realm, adding a second realm: main README, section 7, *Keycloak realm*.
 
 ### Add a person
 
