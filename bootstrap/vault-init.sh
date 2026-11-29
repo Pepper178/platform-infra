@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # make vault-init: initialise + unseal Vault and write every platform secret. Idempotent.
-#  - Never overwrites an existing secret. Rotate or set one: scripts/vault-secret.sh (README section 6).
+#  - Never overwrites an existing secret. Rotate or set one: scripts/vault-secret.sh (README "Secrets (Vault)").
 #  - Never prints secret values. Values reach Vault over `kubectl exec` stdin, never argv.
 #  - Unseal key + root token go to bootstrap/.vault-keys.json (gitignored). Back it up.
 # Interactive prompts (skipped with a warning when stdin is not a terminal):

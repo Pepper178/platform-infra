@@ -78,3 +78,10 @@ jobs:
       - uses: actions/checkout@v7.0.1
       - name: values/ may only reference data-dev.pepper.io
         run: ./scripts/check-hosts.sh values
+
+  docs:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - name: README numbering, contents lists and links (fix locally with python3 scripts/md_toc.py)
+        run: python3 scripts/md_toc.py --check
