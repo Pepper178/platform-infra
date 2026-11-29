@@ -70,7 +70,7 @@ show_refs() {
   done < <(ext_secrets)
   [[ $found == 1 ]] || echo "  (no ExternalSecret reads platform/$SPATH)"
 }
-# What applies a change besides a restart (keep in sync with README section 6, "Rotate a secret").
+# What applies a change besides a restart (keep in sync with README "Secrets (Vault)" → "Rotate a secret").
 advice() {
   case "$SPATH" in
     db/raw_reader)        echo "CNPG updates the Postgres role; re-sync manifests-starrocks (starrocks-init recreates catalog raw_olist)." ;;
