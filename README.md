@@ -402,16 +402,55 @@ StarRocks authorizes every statement with **Apache Ranger** (fe.conf `access_con
   memberships into Ranger; the FE plugin reads memberships from Ranger's userstore. Adding a person to a Keycloak
   group gives SQL access within ~15 min (now: `kubectl -n ranger create job --from=cronjob/ranger-usersync
   usersync-now`). It never deletes Ranger users; leavers lose their memberships.
-- **SQL login (people):** Keycloak username + a Keycloak token as credential, over TLS. `scripts/starrocks-token.sh`
-  gets a token (browser login, device flow; valid ~5 min to connect), then use a MySQL OpenID Connect client: mysql
-  9.2+ (`--authentication-openid-connect-client-id-token-file`), Connector/J 9.1+ / DBeaver (`idTokenFile`,
-  `sslMode=VERIFY_IDENTITY`), mysql-connector-python 9.x (`openid_token_file`). `root` and `dbt` are native users
-  (`authentication_chain = native,keycloak_jwt,keycloak`).
+- **SQL login (people):** Keycloak username + a Keycloak token as credential, over TLS (*SQL clients* below).
+  `root` and `dbt` are native users (`authentication_chain = native,keycloak_jwt,keycloak`).
 - **Audit:** the plugin writes decisions as JSON lines to `/opt/starrocks/fe/log/ranger-audit/starrocks_ranger_audit.log`
   in the FE pod (`"result":0` = denied).
 - **Ranger UI** (`/ranger`, admin network): break-glass `admin` only; look, don't edit: Git is the source of truth.
 - **Plugin account:** the FE downloads policies and the userstore as internal Ranger user `starrocks-plugin`
   (Vault `ranger/plugins`, kept in sync by `ranger-init`).
+
+#### SQL clients (DBeaver, mysql, Python)
+
+StarRocks checks the Keycloak token **when a connection opens**; an open connection keeps working after the token
+expires. Tokens are short-lived (5 minutes), so keep the token file fresh with the watcher:
+
+```bash
+PEPPER_CA=<root-ca.crt> scripts/starrocks-token.sh --watch        # log in once in the browser, leave it running
+# or in the background:
+PEPPER_CA=<root-ca.crt> nohup scripts/starrocks-token.sh --watch > ~/.starrocks/watch.log 2>&1 &
+```
+
+It writes `~/.starrocks/token` (mode 0600) and renews it shortly before it expires, until you stop it or your Keycloak
+session ends (realm idle/max limits, at most ~10 hours): then it exits with "Keycloak session ended" and you run it
+again. Without `--watch` it writes one token (connect within 5 minutes). It needs `bash`, `curl`, `python3` (on
+Windows: WSL or Git Bash). `PEPPER_CA` is only needed if the root CA is not in the system trust store.
+
+**DBeaver** (needs MySQL Connector/J **9.1+**: *Database → Driver Manager → MySQL → Libraries*, update to 9.x):
+
+| Tab | Setting |
+|---|---|
+| Main | Host `<host>`, port `9030`, database empty; *Database Native*, username = your Keycloak username, password empty |
+| SSL | Use SSL, Require SSL, Verify server certificate; CA certificate = the platform root CA (`bootstrap/ca/*.crt`) |
+| Driver properties | `sslMode` = `VERIFY_IDENTITY`; `idTokenFile` = full path of the token file (e.g. `/home/<you>/.starrocks/token`) |
+
+If the driver reports that `authentication_openid_connect_client` is not supported, it is older than 9.1; on 9.x add
+the driver property `authenticationPlugins` = `com.mysql.cj.protocol.a.authentication.AuthenticationOpenidConnect`.
+
+**mysql 9.2+:** `mysql -h <host> -P 9030 -u <you> --ssl-mode=VERIFY_IDENTITY --ssl-ca=<root-ca.crt>
+--authentication-openid-connect-client-id-token-file=$HOME/.starrocks/token`.
+**Python (mysql-connector-python 9.x):** `mysql.connector.connect(host=..., port=9030, user=..., ssl_ca=...,
+ssl_verify_identity=True, openid_token_file=...)`.
+
+Querying: DBeaver's tree shows StarRocks' default catalog only (`raw_ldz`); use full names for the others
+(`warehouse.rpt.<table>`, `` warehouse.`cube`.<table> ``) or `set catalog warehouse;`. What you can read depends on
+your group (table above).
+
+| Problem | Cause |
+|---|---|
+| "connection is insecure" / SSL errors | SSL not enabled, or wrong CA file |
+| Access denied for user | token expired (watcher not running?) or the user is not in Ranger yet (usersync, ~15 min) |
+| Timeout | not on `<admin-cidr>`, or `<host>` does not resolve to the node |
 
 ---
 
@@ -564,7 +603,7 @@ to re-run), lands the marketing CSVs in `ldz/olist_marketing/*/load_date=<date>/
 | git-sync `Load key ... error in libcrypto` | The SSH key lost its final newline; the `airflow-git-sync` ExternalSecret re-adds it. |
 | StarRocks FE crash-loops after a Ranger config change | Parse error in `ranger-starrocks-*.xml` (e.g. `--` inside an XML comment) hides the whole plugin config ("Ranger URL is null"). Check `fe.log` on the FE log volume. |
 | `Access denied; you need ... privilege` in StarRocks | No policy matches: see the Ranger audit log, then the policy files. New group member: wait for `ranger-usersync` or run it now. |
-| SQL client: `authentication_openid_connect_client cannot be loaded` / "connection is insecure" | Token logins need a MySQL OpenID Connect client **and** TLS. |
+| SQL client: `authentication_openid_connect_client cannot be loaded` / "connection is insecure" | Token logins need a MySQL OpenID Connect client **and** TLS (section 7, *SQL clients*). |
 | Catalog secrets in FE logs | StarRocks 4.1.8 logs all catalog properties in plain text on `ALTER CATALOG` (and on journal replay): starrocks-init never alters catalogs; never do it by hand. Known limitations: `raw_ldz` view SQL (read-only `ldz-reader` key) is logged when views are created; `fe.audit.log` does not mask `iceberg.catalog.oauth2.credential` (once per catalog creation). Check: `scripts/check-fe-log-secrets.sh`. |
 | SQL TLS certificate renewed but clients see the old one | The FE reads its keystore at start: `kubectl -n starrocks delete pod starrocks-fe-0` (yearly). |
 | ArgoCD shows `ComparisonError` for a service | Its values files don't exist yet (service not built yet): deploys nothing, harmless. |

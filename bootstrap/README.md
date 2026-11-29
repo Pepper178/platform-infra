@@ -131,7 +131,7 @@ scripts/vault-secret.sh get keycloak/admin          # from the repo root: the Ke
 
 UIs pick up group changes at the next login. StarRocks (SQL) access follows within ~15 minutes (`ranger-usersync`
 mirrors Keycloak into Ranger); run it now: `kubectl -n ranger create job --from=cronjob/ranger-usersync usersync-now`.
-SQL login: `scripts/starrocks-token.sh` (main README, *Data access*).
+SQL login (DBeaver etc.): `scripts/starrocks-token.sh --watch` (main README, section 7, *SQL clients*).
 
 Remove a person: disable or delete them in Keycloak. Their UI sessions end at expiry; SQL group access is removed at
 the next usersync.
