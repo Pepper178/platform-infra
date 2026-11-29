@@ -1,5 +1,6 @@
-# Nightly pg_dump of every DB to s3://dbt-artifacts/backups/<db>/<date>.sql.gz, keep the newest 7 per DB.
-# S3 = Silo (silo.storage:9000) with the `airflow` Silo user (rw on dbt-artifacts). Fails until task 06.
+# Nightly pg_dump of every DB to s3://backups/postgres/<db>/<date>.sql.gz (Silo, silo.storage:9000).
+# S3 user pg-backup: upload/read only, no delete. Dumps older than 7 days expire by the bucket's lifecycle rule
+# (values/base/silo.yaml customCommands). Restore check: scripts/pg-restore-check.sh.
 apiVersion: external-secrets.io/v1
 kind: ExternalSecret
 metadata:
@@ -11,9 +12,9 @@ spec:
   target: {name: pg-dump-s3}
   data:
     - secretKey: AWS_ACCESS_KEY_ID
-      remoteRef: {key: silo/airflow, property: access_key}
+      remoteRef: {key: silo/pg-backup, property: access_key}
     - secretKey: AWS_SECRET_ACCESS_KEY
-      remoteRef: {key: silo/airflow, property: secret_key}
+      remoteRef: {key: silo/pg-backup, property: secret_key}
 ---
 apiVersion: batch/v1
 kind: CronJob
@@ -52,8 +53,7 @@ spec:
                 - {name: PGUSER, valueFrom: {secretKeyRef: {name: platform-pg-superuser, key: username}}}
                 - {name: PGPASSWORD, valueFrom: {secretKeyRef: {name: platform-pg-superuser, key: password}}}
                 - {name: DATABASES, value: "airflow polaris ranger keycloak sample_olist"}
-                - {name: BUCKET, value: dbt-artifacts}
-                - {name: KEEP, value: "7"}
+                - {name: BUCKET, value: backups}
                 - {name: MC_CONFIG_DIR, value: /work/.mc}
                 - {name: HOME, value: /work}
               envFrom:
@@ -65,12 +65,9 @@ spec:
                   mc=/tools/mc; d=$(date -u +%F)
                   for db in $DATABASES; do
                     pg_dump -d "$db" --no-owner | gzip -9 > "/work/$db.sql.gz"
-                    $mc cp --quiet "/work/$db.sql.gz" "silo/$BUCKET/backups/$db/$d.sql.gz"
+                    $mc cp --quiet "/work/$db.sql.gz" "silo/$BUCKET/postgres/$db/$d.sql.gz"
                     rm -f "/work/$db.sql.gz"
-                    # keep the newest $KEEP dumps (names are dates, so lexical order = age)
-                    $mc ls "silo/$BUCKET/backups/$db/" | awk '{print $NF}' | sort | head -n -"$KEEP" \
-                      | while read -r f; do $mc rm --quiet "silo/$BUCKET/backups/$db/$f"; done
-                    echo "backed up $db -> s3://$BUCKET/backups/$db/$d.sql.gz"
+                    echo "backed up $db -> s3://$BUCKET/postgres/$db/$d.sql.gz"
                   done
               volumeMounts:
                 - {name: tools, mountPath: /tools}
