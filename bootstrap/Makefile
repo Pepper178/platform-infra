@@ -12,10 +12,10 @@ K3S_DATA_DIR ?= /data/k3s
 SYSTEM_REGISTRY ?= ghcr.io/pepper178
 export KUBECONFIG ?= /etc/rancher/k3s/k3s.yaml
 
-.PHONY: help cluster registry ca argocd root vault-init vault-unseal helm-up seed-samples vendor
+.PHONY: help cluster registry ca argocd root vault-init vault-unseal vault-backup helm-up seed-samples vendor
 
 help:
-	@echo "targets: cluster registry ca argocd root vault-init vault-unseal helm-up SVC=<svc> seed-samples [LOAD_DATE=yyyy-mm-dd] vendor [SVC=<svc>]"
+	@echo "targets: cluster registry ca argocd root vault-init vault-unseal vault-backup helm-up SVC=<svc> seed-samples [LOAD_DATE=yyyy-mm-dd] vendor [SVC=<svc>]"
 
 cluster:       ## task 01: install k3s (Traefik disabled, system images from GHCR). Asks for sudo.
 	@sudo test -f /etc/rancher/k3s/registries.yaml || $(CURDIR)/registry.sh
@@ -48,6 +48,9 @@ vault-init:    ## task 03: init/unseal Vault, write all secrets (idempotent; pro
 
 vault-unseal:  ## task 03: unseal Vault from bootstrap/.vault-keys.json
 	$(CURDIR)/vault-unseal.sh
+
+vault-backup:  ## Vault raft snapshot now -> bootstrap/vault-snapshots/ (VAULT_BACKUP_DIR=...); copy it off the machine
+	$(CURDIR)/vault-backup.sh
 
 seed-samples:  ## task 09: Olist sample data -> sample_olist + ldz (LOAD_DATE=yyyy-mm-dd, default today)
 	LOAD_DATE=$(LOAD_DATE) $(ROOT)/scripts/seed-samples.sh
