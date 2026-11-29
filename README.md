@@ -35,7 +35,7 @@ Section numbers and the contents list are generated: edit headings, then run `py
   - [5.1 From scratch](#51-from-scratch)
   - [5.2 What to keep safe](#52-what-to-keep-safe)
   - [5.3 Rebuild on an empty machine](#53-rebuild-on-an-empty-machine)
-  - [5.4 After a node reboot](#54-after-a-node-reboot)
+  - [5.4 Stop, start and reboot](#54-stop-start-and-reboot)
 - [6. Everyday changes](#6-everyday-changes)
   - [6.1 How a change is deployed](#61-how-a-change-is-deployed)
   - [6.2 Change a setting of a service](#62-change-a-setting-of-a-service)
@@ -261,10 +261,17 @@ variable the script removes only the default directory and the old volumes survi
 `.vault-keys.json` aside (it belongs to the old Vault), then steps 1–8 of [From scratch](#51-from-scratch). To keep the
 old secrets instead, follow [Restore Vault](#106-restore-vault).
 
-### 5.4 After a node reboot
+### 5.4 Stop, start and reboot
 
-`make -C bootstrap vault-unseal`. Everything else recovers by itself (allow ~15 minutes: all services cold-start at
-once).
+| You want to | Run | What happens |
+|---|---|---|
+| Stop the platform, keep the machine running | `make -C bootstrap stop` (asks first; `YES=1` skips the question, `NO_BACKUP=1` the snapshot) | Vault snapshot to `bootstrap/vault-snapshots/`; the node is drained (every pod stops cleanly with its normal grace period, Postgres included); k3s and its containers are stopped. All data stays on disk. Needs sudo. |
+| Start it again | `make -C bootstrap start` | Starts k3s, lifts the drain's cordon, unseals Vault, waits until every ArgoCD Application is Healthy (~15 minutes; `WAIT_MINUTES` to change the 30-minute limit). Needs sudo. |
+| Switch the machine off | `make -C bootstrap stop`, then `sudo poweroff` | A plain power-off also works; Postgres then recovers like after a power cut. |
+| After the machine booted | `make -C bootstrap start` (or just `make -C bootstrap vault-unseal`) | k3s starts by itself at boot; Vault is sealed until you unseal it. `vault-unseal` also lifts the cordon left by `make stop`. |
+
+While the platform is stopped nothing runs: the 02:00 UTC jobs (dbt, Postgres dumps, Vault snapshot) of that night
+are skipped, not caught up later. A task running at `make stop` is cut off and fails.
 
 <sub>[↑ Contents](#contents)</sub>
 
@@ -764,6 +771,7 @@ to re-run), lands the marketing CSVs in `ldz/olist_marketing/*/load_date=<date>/
 | Symptom | Fix |
 |---|---|
 | Everything with secrets broken after a reboot | `make -C bootstrap vault-unseal` |
+| Every pod `Pending`, node `SchedulingDisabled` | The node is still cordoned from `make stop`: `make -C bootstrap start` (or `vault-unseal`) lifts it; by hand `kubectl uncordon <node>`. |
 | Vault image changed but pod didn't restart | The chart uses `OnDelete`: `kubectl -n vault delete pod vault-0`, then `make vault-unseal`. |
 | `make vault-init` refuses: "not initialised but .vault-keys.json exists" | The file belongs to an old Vault: move it aside (keep it until you're sure), re-run. |
 | ExternalSecret stuck in error after Vault was sealed | `kubectl -n <ns> annotate externalsecret <name> force-sync=$(date +%s) --overwrite` |
