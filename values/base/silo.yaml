@@ -44,7 +44,8 @@ buckets:
   - {name: ldz, policy: none, purge: false}
   - {name: starrocks-data, policy: none, purge: false}
   - {name: airflow-logs, policy: none, purge: false}
-  - {name: dbt-artifacts, policy: none, purge: false}
+  - {name: dbt-artifacts, policy: none, purge: false}   # dbt run artifacts (run_results, manifest) per DAG run
+  - {name: backups, policy: none, purge: false}         # Postgres dumps (pg-dump-nightly); only user pg-backup writes here
 policies:
   - name: polaris-rw
     statements:
@@ -66,6 +67,12 @@ policies:
     statements:
       - {resources: ["arn:aws:s3:::airflow-logs", "arn:aws:s3:::dbt-artifacts"], actions: ["s3:GetBucketLocation", "s3:ListBucket", "s3:ListBucketMultipartUploads"]}
       - {resources: ["arn:aws:s3:::airflow-logs/*", "arn:aws:s3:::dbt-artifacts/*"], actions: ["s3:GetObject", "s3:PutObject", "s3:DeleteObject", "s3:AbortMultipartUpload", "s3:ListMultipartUploadParts"]}
+  # Backups: upload and read only. No delete: a leaked key can add files but never destroy existing backups;
+  # old dumps expire through the bucket's lifecycle rule (manifests/storage/).
+  - name: backup-write
+    statements:
+      - {resources: ["arn:aws:s3:::backups"], actions: ["s3:GetBucketLocation", "s3:ListBucket", "s3:ListBucketMultipartUploads"]}
+      - {resources: ["arn:aws:s3:::backups/*"], actions: ["s3:GetObject", "s3:PutObject", "s3:AbortMultipartUpload", "s3:ListMultipartUploadParts"]}
 # Service users; secret keys from Secret silo-users (one key per user, from platform/silo/<user>).
 users:
   - {accessKey: polaris, existingSecret: silo-users, existingSecretKey: polaris, policy: polaris-rw}
@@ -73,3 +80,4 @@ users:
   - {accessKey: ldz-reader, existingSecret: silo-users, existingSecretKey: ldz-reader, policy: ldz-read}
   - {accessKey: ldz-writer, existingSecret: silo-users, existingSecretKey: ldz-writer, policy: ldz-write}
   - {accessKey: airflow, existingSecret: silo-users, existingSecretKey: airflow, policy: airflow-rw}
+  - {accessKey: pg-backup, existingSecret: silo-users, existingSecretKey: pg-backup, policy: backup-write}
