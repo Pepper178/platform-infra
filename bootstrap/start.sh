@@ -1,9 +1,11 @@
 #!/usr/bin/env bash
 # make start: start the platform after `make stop` (or after a reboot): k3s, lift the cordon of `make stop`,
-# unseal Vault, then wait until every ArgoCD Application is Healthy (WAIT_MINUTES, default 30). Needs sudo.
+# unseal Vault, then wait until ArgoCD has re-checked every Application since the start and all are Healthy
+# (WAIT_MINUTES, default 30). Needs sudo.
 set -euo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 WAIT_MINUTES="${WAIT_MINUTES:-30}"
+T0="$(date -u +%Y-%m-%dT%H:%M:%SZ)"   # ArgoCD keeps the health from before the stop until it re-checks an app
 
 if ! systemctl is-active --quiet k3s; then
   echo "start: starting k3s"
@@ -19,7 +21,8 @@ echo "start: waiting for all ArgoCD Applications to be Healthy (cold start takes
 deadline=$((SECONDS + WAIT_MINUTES * 60)) last=""
 while :; do
   waiting="$(kubectl -n argocd get applications -o json 2>/dev/null \
-    | jq -r '[.items[] | select(.status.health.status != "Healthy") | .metadata.name] | join(" ")' 2>/dev/null || echo "?")"
+    | jq -r --arg t0 "$T0" '[.items[] | select(.status.health.status != "Healthy" or (.status.reconciledAt // "") < $t0)
+        | .metadata.name] | join(" ")' 2>/dev/null || echo "?")"
   if [[ -z "$waiting" ]]; then
     echo "start: all applications Healthy after $((SECONDS / 60)) min"
     exit 0
