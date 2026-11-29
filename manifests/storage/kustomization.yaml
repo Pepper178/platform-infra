@@ -1,0 +1,12 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: storage
+resources:
+  - bucket-lifecycle-job.yaml
+# One <bucket>.json per bucket with lifecycle rules. The ConfigMap is a normal resource, so changing a rule makes the
+# app OutOfSync -> sync -> the PostSync Job applies it (an app holding only hooks would never run them).
+configMapGenerator:
+  - name: silo-lifecycle
+    files: [backups.json=backups-lifecycle.json]
+generatorOptions:
+  disableNameSuffixHash: true
