@@ -1,0 +1,10 @@
+{
+  "Rules": [
+    {
+      "ID": "expire-postgres-dumps",
+      "Status": "Enabled",
+      "Filter": {"Prefix": "postgres/"},
+      "Expiration": {"Days": 7}
+    }
+  ]
+}

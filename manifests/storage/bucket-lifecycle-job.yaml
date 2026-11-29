@@ -1,0 +1,45 @@
+# PostSync: applies the lifecycle rules of Silo buckets (ConfigMap silo-lifecycle, one <bucket>.json per bucket) with
+# `mc ilm import`, which replaces a bucket's whole lifecycle configuration: idempotent. The Silo chart cannot do this
+# itself (its customCommands run in parallel with bucket creation, and `mc ilm rule rm` fails on a bucket without
+# rules). Uses the Silo root user (break-glass) because lifecycle is an admin setting no service user should hold.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: silo-bucket-lifecycle
+  namespace: storage
+  annotations:
+    argocd.argoproj.io/hook: PostSync
+    argocd.argoproj.io/hook-delete-policy: BeforeHookCreation
+spec:
+  backoffLimit: 6
+  template:
+    spec:
+      restartPolicy: Never
+      securityContext: {runAsNonRoot: true, runAsUser: 1000, runAsGroup: 1000}
+      containers:
+        - name: mc
+          image: ghcr.io/pepper178/mc:RELEASE.2026-11-12T00-00-00Z-348f22e
+          env:
+            - {name: HOME, value: /tmp}
+            - name: SILO_USER
+              valueFrom: {secretKeyRef: {name: silo-root, key: rootUser}}
+            - name: SILO_PASSWORD
+              valueFrom: {secretKeyRef: {name: silo-root, key: rootPassword}}
+          command: [sh, -ceu]
+          args:
+            - |
+              export MC_HOST_silo="http://${SILO_USER}:${SILO_PASSWORD}@silo.storage:9000"
+              for f in /lifecycle/*.json; do
+                b="$(basename "$f" .json)"
+                # bucket created by the Silo chart's post-job; wait for it (also covers the NetworkPolicy delay)
+                i=0; until mc ls "silo/$b" >/dev/null 2>&1; do i=$((i + 1)); [ "$i" -lt 60 ] || { echo "bucket $b missing"; exit 1; }; sleep 5; done
+                mc ilm import "silo/$b" < "$f"
+                echo "lifecycle of $b:"; mc ilm rule ls "silo/$b"
+              done
+          volumeMounts:
+            - {name: lifecycle, mountPath: /lifecycle, readOnly: true}
+          resources:
+            requests: {cpu: 50m, memory: 64Mi}
+      volumes:
+        - name: lifecycle
+          configMap: {name: silo-lifecycle}
