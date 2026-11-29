@@ -26,6 +26,9 @@ spec:
             - {name: KEYCLOAK_AVAILABILITYCHECK_TIMEOUT, value: "600s"}
             - {name: IMPORT_FILES_LOCATIONS, value: "/config/*"}
             - {name: IMPORT_VARSUBSTITUTION_ENABLED, value: "true"}
+            # Always import: the cache skips a run when the realm FILE is unchanged, and its checksum is taken before
+            # $(env:...) substitution, so a rotated client secret would never reach Keycloak.
+            - {name: IMPORT_CACHE_ENABLED, value: "false"}
             - {name: IMPORT_MANAGED_GROUP, value: "full"}
             - {name: LOGGING_LEVEL_DE_ADORSYS, value: "info"}
           envFrom:
