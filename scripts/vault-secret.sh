@@ -4,6 +4,8 @@
 #   scripts/vault-secret.sh rotate <path> <field> [--length N]   new random value (default 32 chars, A-Za-z0-9)
 #   scripts/vault-secret.sh set    <path> <field>                value typed at a hidden prompt (or piped on stdin)
 #   scripts/vault-secret.sh refs   <path>                        who uses it (ExternalSecrets, Secrets, workloads)
+#   scripts/vault-secret.sh fields <path>                        field names only (no values)
+#   scripts/vault-secret.sh get    <path> [<field>]              show values: all fields, or one field's raw value
 #
 #   <path> is relative to the KV mount "platform", e.g. db/airflow, keycloak/clients/argocd, foo/api.
 #
@@ -21,13 +23,13 @@ die() { echo "vault-secret: ERROR: $*" >&2; exit 1; }
 log() { echo "vault-secret: $*"; }
 for t in kubectl jq python3 openssl; do command -v "$t" >/dev/null || die "$t not found"; done
 
-usage() { sed -n '2,8p' "$0" | sed 's/^# \{0,1\}//'; exit 2; }
+usage() { sed -n '2,10p' "$0" | sed 's/^# \{0,1\}//'; exit 2; }
 [[ $# -ge 2 ]] || usage
 CMD="$1" SPATH="${2#platform/}" FIELD="${3:-}" LEN=32
 shift 2; [[ $# -gt 0 ]] && shift
 while [[ $# -gt 0 ]]; do case "$1" in --length) LEN="$2"; shift 2 ;; *) usage ;; esac; done
 [[ "$SPATH" =~ ^[a-z0-9_-]+(/[a-z0-9_.-]+)+$ ]] || die "path must look like area/name (got '$SPATH')"
-[[ "$CMD" == refs || "$FIELD" =~ ^[A-Za-z0-9_.-]+$ ]] || die "field must be a plain name (got '$FIELD')"
+[[ -z "$FIELD" || "$FIELD" =~ ^[A-Za-z0-9_.-]+$ ]] || die "field must be a plain name (got '$FIELD')"
 
 # ---------------------------------------------------------------- Vault access (root token on stdin)
 vsh() { # run a shell script (stdin) in the Vault pod, logged in as root
@@ -35,6 +37,7 @@ vsh() { # run a shell script (stdin) in the Vault pod, logged in as root
   { printf 'set -e\nexport VAULT_TOKEN=%s\n' "$(jq -r .root_token "$KEYS")"; cat; } | kubectl exec -i -n "$VNS" "$VPOD" -- sh -s
 }
 path_exists()  { printf 'vault kv metadata get -mount=%s %s >/dev/null 2>&1\n' "$MOUNT" "$SPATH" | vsh 2>/dev/null; }
+read_json() { printf 'vault kv get -mount=%s -format=json %s\n' "$MOUNT" "$SPATH" | vsh | jq -c '.data.data'; }
 field_exists() { printf 'vault kv get -mount=%s -field=%s %s >/dev/null 2>&1\n' "$MOUNT" "$FIELD" "$SPATH" | vsh 2>/dev/null; }
 write_field() { # value on stdin; patch an existing path (keeps other fields), put a new one
   local json verb=patch
@@ -105,6 +108,20 @@ sync_all() {
 
 BREAK_GLASS='^(keycloak/admin|ranger/admin|starrocks/root|silo/root|polaris/root)$'
 case "$CMD" in
+  fields)
+    path_exists || die "platform/$SPATH does not exist"
+    read_json | jq -r 'keys[]' ;;
+  get)
+    path_exists || die "platform/$SPATH does not exist"
+    [[ "$SPATH" =~ $BREAK_GLASS ]] && echo "vault-secret: break-glass account: use it for administration only." >&2
+    if [[ -n "$FIELD" ]]; then   # raw value, no newline added when piped (e.g. | xclip -selection clipboard)
+      read_json | jq -j --arg f "$FIELD" 'if has($f) then .[$f] else error("no field \($f)") end'
+      [[ -t 1 ]] && echo
+    else
+      read_json | jq -r 'to_entries[] | "\(.key): \(.value)"'
+    fi
+    [[ -t 1 ]] && echo "vault-secret: shown on screen; clear it afterwards (clear / Ctrl-L) and don't paste it into chats or tickets." >&2
+    true ;;
   refs)
     path_exists || die "platform/$SPATH does not exist"
     echo "platform/$SPATH:"; show_refs; echo; advice ;;
