@@ -5,6 +5,12 @@
       "Status": "Enabled",
       "Filter": {"Prefix": "postgres/"},
       "Expiration": {"Days": 7}
+    },
+    {
+      "ID": "expire-vault-snapshots",
+      "Status": "Enabled",
+      "Filter": {"Prefix": "vault/"},
+      "Expiration": {"Days": 30}
     }
   ]
 }

@@ -45,7 +45,7 @@ buckets:
   - {name: starrocks-data, policy: none, purge: false}
   - {name: airflow-logs, policy: none, purge: false}
   - {name: dbt-artifacts, policy: none, purge: false}   # dbt run artifacts per task (platform-dags operator_args), 30 days
-  - {name: backups, policy: none, purge: false}         # Postgres dumps (pg-dump-nightly); only user pg-backup writes here
+  - {name: backups, policy: none, purge: false}         # postgres/ (pg-backup), vault/ (vault-backup); write-only users
 policies:
   - name: polaris-rw
     statements:
@@ -81,3 +81,4 @@ users:
   - {accessKey: ldz-writer, existingSecret: silo-users, existingSecretKey: ldz-writer, policy: ldz-write}
   - {accessKey: airflow, existingSecret: silo-users, existingSecretKey: airflow, policy: airflow-rw}
   - {accessKey: pg-backup, existingSecret: silo-users, existingSecretKey: pg-backup, policy: backup-write}
+  - {accessKey: vault-backup, existingSecret: silo-users, existingSecretKey: vault-backup, policy: backup-write}
