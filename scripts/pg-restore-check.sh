@@ -60,22 +60,24 @@ spec:
           args:
             - |
               export MC_HOST_silo="http://\${AWS_ACCESS_KEY_ID}:\${AWS_SECRET_ACCESS_KEY}@silo.storage:9000"
-              mc=/tools/mc; rc=0
+              set -o pipefail; mc=/tools/mc; rc=0
               # table -> exact row count, for every user table of a database
-              counts() { psql -d "\$1" -XAtq -F' ' -c "select format('select %L, count(*) from %I.%I', n.nspname||'.'||c.relname, n.nspname, c.relname) from pg_class c join pg_namespace n on n.oid=c.relnamespace where c.relkind in ('r','p') and n.nspname not in ('pg_catalog','information_schema') and n.nspname not like 'pg_toast%' order by 1" | psql -d "\$1" -XAtq -F' ' | sort; }
+              counts() { psql -d "\$1" -XAtq -v ON_ERROR_STOP=1 -c "select format('select %L, count(*) from %I.%I;', n.nspname||'.'||c.relname, n.nspname, c.relname) from pg_class c join pg_namespace n on n.oid=c.relnamespace where c.relkind in ('r','p') and n.nspname not in ('pg_catalog','information_schema') and n.nspname not like 'pg_toast%' order by 1" | psql -d "\$1" -XAtq -v ON_ERROR_STOP=1 -F' ' | sort; }
               for db in \$DATABASES; do
                 f="\${DUMP_DATE:-\$(\$mc ls "silo/backups/postgres/\$db/" | awk '{print \$NF}' | sort | tail -1 | sed 's/.sql.gz\$//')}"
                 [ -n "\$f" ] || { echo "\$db: NO BACKUP FOUND"; rc=1; continue; }
-                \$mc cp --quiet "silo/backups/postgres/\$db/\$f.sql.gz" /work/dump.sql.gz
+                \$mc cp --quiet "silo/backups/postgres/\$db/\$f.sql.gz" /work/dump.sql.gz >/dev/null
                 scratch="restore_check_\$db"
-                psql -d postgres -XAtq -c "drop database if exists \$scratch" -c "create database \$scratch"
+                psql -d postgres -XAtq -c "drop database if exists \$scratch" -c "create database \$scratch" 2>/dev/null
                 if gunzip -c /work/dump.sql.gz | psql -d "\$scratch" -Xq -v ON_ERROR_STOP=1 >/work/restore.log 2>&1; then
-                  counts "\$scratch" > /work/restored; counts "\$db" > /work/live
+                  if ! counts "\$scratch" > /work/restored || ! counts "\$db" > /work/live; then
+                    echo "\$db dump \$f: COUNTING FAILED"; rc=1; psql -d postgres -XAtq -c "drop database if exists \$scratch"; continue
+                  fi
                   t_r=\$(wc -l < /work/restored); t_l=\$(wc -l < /work/live)
                   missing=\$(join -v2 /work/restored /work/live | awk '{print \$1}' | tr '\n' ' ')
                   r_r=\$(awk '{s+=\$2} END {print s+0}' /work/restored); r_l=\$(awk '{s+=\$2} END {print s+0}' /work/live)
                   printf '%-13s dump %s: restored OK, tables %s/%s, rows %s (live now %s)%s\n' "\$db" "\$f" "\$t_r" "\$t_l" "\$r_r" "\$r_l" "\${missing:+, MISSING: \$missing}"
-                  [ -z "\$missing" ] || rc=1
+                  [ -z "\$missing" ] && [ "\$t_l" -gt 0 ] && [ "\$t_r" -gt 0 ] || { echo "  -> FAIL (missing tables or none found)"; rc=1; }
                 else
                   echo "\$db dump \$f: RESTORE FAILED:"; grep -iE 'error|fatal' /work/restore.log | head -5; rc=1
                 fi
