@@ -85,7 +85,7 @@ Data layout:
 - Postgres databases: `airflow`, `polaris`, `ranger`, `keycloak` (one role each) and `sample_olist` (sample source).
 - Silo buckets: `warehouse` (Iceberg; layers as namespaces `stg`, `marts`, `cube`, `rpt`), `ldz` (landed raw files),
   `starrocks-data` (StarRocks storage volume), `airflow-logs`, `dbt-artifacts` (each dbt task's `target/` tarball,
-  30 days; written by platform-dags), `backups` (nightly Postgres dumps, 7 days; section 9).
+  30 days; written by platform-dags), `backups` (Postgres dumps 7 days, Vault snapshots 30 days; section 9).
 - StarRocks: catalog `warehouse` (Iceberg via Polaris), JDBC catalog `raw_olist` (to `sample_olist`), database
   `raw_ldz` (views over `FILES()` on `s3://ldz`).
 
@@ -106,7 +106,7 @@ add a person are in [bootstrap/README.md](bootstrap/README.md#users).
 | `apps/dev/` | ArgoCD Applications (app-of-apps; `root.yaml` manages the rest). | yes |
 | `manifests/<area>/` | Plain manifests; one Application `manifests-<area>` per folder (kustomize when a `kustomization.yaml` exists). | yes |
 | `bootstrap/` | Makefile + scripts to build the platform on an empty machine ([bootstrap/README.md](bootstrap/README.md)). | yes |
-| `scripts/` | Tooling: vendoring, rendering, CI checks, sample data, `vault-secret.sh`, `pg-restore-check.sh`, `pg-restore.sh`, `starrocks-token.sh`, `check-fe-log-secrets.sh`. | yes |
+| `scripts/` | Tooling: vendoring, rendering, CI checks, sample data, `vault-secret.sh`, `pg-restore-check.sh`, `pg-restore.sh`, `vault-restore-check.sh`, `starrocks-token.sh`, `check-fe-log-secrets.sh`. | yes |
 | `samples/olist/` | Sample-data schema. The data itself (`samples/.data/`) is never committed. | yes |
 | `images.lock.yaml` | Latest image pushed by platform-images CI, per package. Written by CI; ArgoCD ignores it. | no |
 
@@ -147,7 +147,8 @@ GHCR read token: a classic personal access token with **only** `read:packages`
 (GitHub → Settings → Developer settings → Tokens (classic)). Keep it in your password manager.
 
 **Back up** `bootstrap/.vault-keys.json` (Vault unseal key + root token) and `bootstrap/ca/` in a password manager.
-Both are gitignored and exist only on the node.
+Both are gitignored and exist only on the node. Copy a Vault snapshot off the node too (`make vault-backup`,
+section 9).
 
 **Rebuild on an empty machine:** uninstall k3s **with its data dir**
 (`sudo K3S_DATA_DIR=<data-dir> /usr/local/bin/k3s-uninstall.sh`; without the variable the script removes only the
@@ -437,20 +438,28 @@ rebase-merge (linear history). CODEOWNERS covers `values/` and `.charts/`.
 | What | How | Where | Kept |
 |---|---|---|---|
 | Postgres: `airflow`, `polaris`, `ranger`, `keycloak`, `sample_olist` | CronJob `pg-dump-nightly` (02:00 UTC), plain `pg_dump --no-owner`, gzip | `s3://backups/postgres/<db>/<yyyy-mm-dd>.sql.gz` | 7 days (bucket lifecycle rule) |
+| Vault (every secret of the platform) | CronJob `vault-snapshot-nightly` (02:15 UTC, namespace `vault`), raft snapshot | `s3://backups/vault/<yyyy-mm-dd>.snap` | 30 days |
+| Vault, **off the cluster** | `make -C bootstrap vault-backup` (by hand, e.g. weekly and after secret changes) | `bootstrap/vault-snapshots/` on the node (gitignored), then **your password manager / another machine** | you decide |
 
-- **Access:** only the Silo user `pg-backup` (Vault `silo/pg-backup`, policy `backup-write`) writes there: upload and
-  read, **no delete**. A leaked key can add files but never destroy backups; old dumps expire through the lifecycle
-  rule (`manifests/storage/backups-lifecycle.json`; change `Days` there, the `manifests-storage` app applies it).
-  No other service user can read or change `backups`.
-- **Run a backup now:** `kubectl -n platform-db create job --from=cronjob/pg-dump-nightly pgdump-now`
-  (a second dump on the same day replaces that day's file).
+- **Access:** only the Silo users `pg-backup` and `vault-backup` (Vault `silo/<user>`, policy `backup-write`) write
+  there: upload and read, **no delete**. A leaked key can add files but never destroy backups; old files expire
+  through the lifecycle rules (`manifests/storage/backups-lifecycle.json`; change `Days` there, the
+  `manifests-storage` app applies it). No other service user can read or change `backups`.
+- **Vault snapshots** are taken with the Kubernetes auth role `vault-snapshot`, whose policy allows reading
+  `sys/storage/raft/snapshot` and nothing else. A snapshot is encrypted with Vault's own keys: **without the unseal
+  key of this Vault (`bootstrap/.vault-keys.json`) it is useless**, and with it, it is every secret. Keep both, but
+  apart (snapshot copies may live on another machine; the key only in the password manager).
+- **Why the off-cluster copy matters:** the S3 key needed to fetch a snapshot from `s3://backups` is itself stored
+  in Vault. After losing the cluster, only a copy outside it helps.
+- **Run a backup now:** Postgres `kubectl -n platform-db create job --from=cronjob/pg-dump-nightly pgdump-now`;
+  Vault `kubectl -n vault create job --from=cronjob/vault-snapshot-nightly vault-snapshot-now` (S3) or
+  `make -C bootstrap vault-backup` (local file). A second run on the same day replaces that day's S3 file.
 - **Not backed up (know the limits):**
   - Everything lives on the one node: Silo stores the dumps on the same disk as Postgres. Losing the disk or the
     machine loses both. For real disaster recovery, copy `s3://backups` to storage outside the node.
   - Granularity is one day: a restore loses what changed since the last dump.
-  - Vault's data, Silo's other buckets (Iceberg warehouse, landed files), StarRocks metadata are not backed up. The
-    warehouse can be rebuilt by dbt from the sources; Vault cannot (keep `bootstrap/.vault-keys.json` and consider
-    `vault operator raft snapshot save`).
+  - Silo's other buckets (Iceberg warehouse, landed files) and StarRocks metadata are not backed up. The warehouse
+    can be rebuilt by dbt from the sources and landed files; landed files themselves only exist in `ldz`.
 
 ### Check that backups restore (do it monthly, and after changing the backup job)
 
@@ -465,6 +474,11 @@ sample_olist  dump 2026-11-29: restored OK, tables 9/9, rows 1550922 (live now 1
 
 Row counts differ a little for busy databases (the dump is from last night); a missing table or a failed restore
 makes the script exit 1.
+
+Vault: `scripts/vault-restore-check.sh [<snapshot file>]` (default: the newest file from `make vault-backup`) starts
+a temporary Vault in namespace `vault-restore-check`, restores the snapshot, unseals it with the live Vault's key,
+and compares every secret path and a checksum of its content with the live Vault (prints counts only). Then it
+deletes the namespace. Expect `identical content: N` = all paths; paths rotated since the snapshot are listed.
 
 ### Restore a database
 
@@ -490,6 +504,29 @@ makes the script exit 1.
 - Afterwards: check the service, then drop the old copy (as the Postgres superuser):
   `kubectl -n platform-db exec platform-pg-1 -c postgres -- psql -c 'drop database <db>_before_restore_<stamp>'`.
 - Going back: rename the databases the other way round (`alter database ... rename to ...`).
+
+### Restore Vault (lost cluster or lost Vault data)
+
+Restore Vault **before** anything else that needs secrets, and **instead of** letting `make vault-init` generate new
+values (new random values would not match what the services and the restored databases still have). You need the
+snapshot file and the old `.vault-keys.json`. These are the steps `scripts/vault-restore-check.sh` runs against its
+temporary Vault:
+
+1. Build up to Vault: `make cluster`, restore `bootstrap/ca/` from the password manager, `make ca` (keeps it),
+   `make argocd`, `make root`. Wait for pod `vault-0` to run (uninitialised). **Do not run `make vault-init` yet.**
+2. Initialise it with throw-away keys and restore the snapshot:
+   ```bash
+   kubectl -n vault exec -i vault-0 -- sh -c 'cat > /tmp/restore.snap' < vault-<stamp>.snap
+   kubectl -n vault exec -it vault-0 -- sh
+   vault operator init -key-shares=1 -key-threshold=1        # temporary key + token, only for the next 2 commands
+   vault operator unseal <temporary key>
+   VAULT_TOKEN=<temporary token> vault operator raft snapshot restore -force /tmp/restore.snap
+   rm /tmp/restore.snap; exit
+   ```
+3. Put the old `.vault-keys.json` back into `bootstrap/` and run `make -C bootstrap vault-unseal`: Vault now has the
+   snapshot's data, unseal key and root token.
+4. `make -C bootstrap vault-init`: changes nothing that exists (it only adds what is missing and re-applies policies
+   and roles), then ArgoCD continues with the waves. Restore the Postgres databases afterwards if needed.
 
 ---
 
