@@ -104,7 +104,7 @@ Local admin accounts exist only where a service cannot disable them; their passw
 | `apps/dev/` | ArgoCD Applications (app-of-apps; `root.yaml` manages the rest). | yes |
 | `manifests/<area>/` | Plain manifests; one Application `manifests-<area>` per folder (kustomize when a `kustomization.yaml` exists). | yes |
 | `bootstrap/` | Makefile + scripts to build the platform on an empty machine ([bootstrap/README.md](bootstrap/README.md)). | yes |
-| `scripts/` | Tooling: vendoring, rendering, CI checks, sample data, `starrocks-token.sh`, `check-fe-log-secrets.sh`. | yes |
+| `scripts/` | Tooling: vendoring, rendering, CI checks, sample data, `vault-secret.sh`, `starrocks-token.sh`, `check-fe-log-secrets.sh`. | yes |
 | `samples/olist/` | Sample-data schema. The data itself (`samples/.data/`) is never committed. | yes |
 | `images.lock.yaml` | Latest image pushed by platform-images CI, per package. Written by CI; ArgoCD ignores it. | no |
 
@@ -228,39 +228,56 @@ generates the value once  ──►    platform/db/airflow               ──�
 - **Generation:** `make vault-init` creates every value that does not exist yet (random passwords, keys) and never
   changes an existing one. That is why it is safe to re-run.
 
+**Day-to-day tool: `scripts/vault-secret.sh`** (run on the node, from the repo root). It logs in to Vault with the
+root token from `bootstrap/.vault-keys.json`, sends values on stdin (never in argv, logs or output), syncs every
+ExternalSecret that reads the path and prints who uses it and what to do next.
+
+| Command | Does |
+|---|---|
+| `scripts/vault-secret.sh refs <path>` | who uses `platform/<path>`: ExternalSecrets, Secrets, workloads; what applies a change |
+| `scripts/vault-secret.sh rotate <path> <field> [--length N]` | new random value (A-Za-z0-9, default 32), synced to Kubernetes |
+| `scripts/vault-secret.sh set <path> <field>` | a value you type at a hidden prompt (or pipe on stdin); creates the path if new |
+
+`<path>` is relative to the mount, e.g. `db/airflow`, `keycloak/clients/argocd`. Break-glass paths (set once at a
+service's first start) are refused unless `FORCE=1` (see the table below).
+
 Read a value (on the node): `kubectl -n <ns> get secret <name> -o jsonpath='{.data.<key>}' | base64 -d`.
-Vault CLI as root (token in `bootstrap/.vault-keys.json`): `kubectl -n vault exec -it vault-0 -- sh`, then
-`export VAULT_TOKEN=...` and `vault kv get -mount=platform db/airflow`.
+Vault CLI as root, if you need it: `kubectl -n vault exec -it vault-0 -- sh`, `export VAULT_TOKEN=<root_token from
+bootstrap/.vault-keys.json>`, then e.g. `vault kv get -mount=platform db/airflow`.
 
 ### Add a secret
 
 Example: a new service `foo` (namespace `foo`) needs an API key.
 
-1. **Generate it** in `bootstrap/vault-init.sh` (section *generated secrets*), next to the similar ones:
-   `K="$(pw 40)" j api_key=K | kv_put_new foo/api`
-   A value you receive from outside (a vendor token) is not generated: write it once by hand instead (step 5).
-2. **Allow access.** Paths under `platform/foo/*` are readable by namespace `foo` automatically. If another namespace
-   needs it too (or the path is outside its area), add it to that namespace's entry in `SHARED=(...)`.
-3. **Apply:** `make -C bootstrap vault-init` (adds only what's missing, rewrites policies).
+`bootstrap/vault-init.sh` has two parts that matter here: section *3. generated secrets* **creates values**,
+`declare -A SHARED=(...)` (section 7) only says **which namespace may read which extra paths**.
+
+1. **Create the value.**
+   - Random (a password, a key): add one line to section 3 of `vault-init.sh`, next to the similar ones, e.g.
+     `K="$(pw 40)" j api_key=K | kv_put_new foo/api`
+     (`pw 40` = 40 random characters, `j api_key=K` = the JSON `{"api_key": <value of K>}`, `kv_put_new` = write it
+     to `platform/foo/api` only if that path does not exist yet). New installations then get it automatically.
+   - Given to you (a vendor token): `scripts/vault-secret.sh set foo/api api_key` and type it at the prompt. Note the
+     path in the service's README: `vault-init` cannot generate it on a new installation.
+2. **Allow access.** Paths under `platform/foo/*` are readable by namespace `foo` automatically: nothing to do. If
+   another namespace needs it (e.g. `airflow` reads `foo/api`), append the path to that namespace's line in
+   `SHARED=(...)`: `[airflow]="db/airflow ... foo/api"`.
+3. **Apply:** `make -C bootstrap vault-init` (creates what's missing, rewrites the policies, changes nothing else).
 4. **Deliver it:** in `manifests/secrets/foo.yaml` add an `ExternalSecret` (copy one from another file):
    `remoteRef: {key: foo/api, property: api_key}` → Secret `foo-api`, key `api_key`. Reference that Secret in the
-   chart values (`valueFrom.secretKeyRef` / `existingSecret`). PR, merge.
-5. **Values from outside** (never in a chat, never in a file in Git): pass them on stdin, so they don't appear in
-   shell history or process lists, as JSON (which also avoids a trailing newline in the value):
-   `kubectl -n vault exec -i vault-0 -- sh -c 'VAULT_TOKEN=... vault kv put -mount=platform foo/api -' <<<'{"api_key":"..."}'`
+   chart values (`valueFrom.secretKeyRef` / `existingSecret`). PR, merge. Check: `scripts/vault-secret.sh refs foo/api`.
 
 ### Rotate a secret
 
-Rotation = put a new value in Vault, then make every consumer use it. Three steps:
+Rotation = put a new value in Vault, then make every consumer use it.
 
-1. **New value in Vault** (`patch` keeps the other fields of the path):
-   `kubectl -n vault exec -i vault-0 -- sh -c 'VAULT_TOKEN=... vault kv patch -mount=platform db/airflow -' <<<'{"password":"<new>"}'`
-   Generate a value with `openssl rand -base64 48 | tr -dc A-Za-z0-9 | head -c 32`.
-2. **Refresh the Kubernetes Secret(s)** now instead of waiting for the refresh interval (5 min to 1 h):
-   `kubectl -n <ns> annotate externalsecret <name> force-sync=$(date +%s) --overwrite`
-   (find them: `git grep -n 'key: db/airflow' manifests`).
-3. **Make the consumer use it.** Most programs read secrets only at start, so restart them; some changes are applied
-   by the platform itself:
+1. `scripts/vault-secret.sh rotate <path> <field>` (or `set` for a value you were given). This writes the new value
+   (other fields of the path are kept), syncs every ExternalSecret that reads it, and lists the workloads using it.
+2. Do what the table below says for that secret: most programs read secrets only at start (restart them), some
+   changes are applied by a sync of their ArgoCD app.
+
+Example: `scripts/vault-secret.sh rotate keycloak/usersync client_secret`, then re-sync `manifests-keycloak` (the
+next `ranger-usersync` run uses the new secret).
 
 | Secret | What applies it | What you do |
 |---|---|---|
@@ -275,8 +292,9 @@ Rotation = put a new value in Vault, then make every consumer use it. Three step
 | Vault unseal key / root token | not stored in Vault | `vault operator rekey` / new root token; update `bootstrap/.vault-keys.json` and its backup |
 
 Re-sync an app: `kubectl -n argocd exec argocd-application-controller-0 -- argocd app sync argocd/<app> --core --async`.
-After rotating StarRocks catalog credentials, check `scripts/check-fe-log-secrets.sh` (counts secrets in FE logs,
-prints no values).
+A re-sync is needed even when nothing in Git changed: ArgoCD only runs the init Jobs during a sync. After rotating
+StarRocks catalog credentials, check `scripts/check-fe-log-secrets.sh` (counts secrets in FE logs, prints no values).
+Vault keeps old versions of every path (`vault kv rollback -mount=platform -version=<n> <path>` to undo).
 
 Break-glass logins (avoid day to day): Keycloak `keycloak/admin` (realm `master`), Silo `silo/root`, Polaris
 `polaris/root`, StarRocks `starrocks/root`, Ranger `ranger/admin`. The Keycloak admin is created by Keycloak on its
@@ -373,6 +391,7 @@ to re-run), lands the marketing CSVs in `ldz/olist_marketing/*/load_date=<date>/
 | `make vault-init` refuses: "not initialised but .vault-keys.json exists" | The file belongs to an old Vault: move it aside (keep it until you're sure), re-run. |
 | An app keeps retrying an old commit | A running sync doesn't switch commits. Cancel it: `kubectl -n argocd exec argocd-application-controller-0 -- argocd app terminate-op argocd/<app> --core`; auto-sync then starts on `main`. |
 | A PostSync hook never ran | The app contains only hooks (section 5, *Init / bootstrap Jobs*). Add the hook's input as a ConfigMap to the app. |
+| Rotated a Keycloak client secret, service still gets 401 | Re-sync `manifests-keycloak` (keycloak-config-cli writes client secrets only during a sync; its import cache is disabled so it always applies). |
 | ExternalSecret stuck in error after Vault was sealed | `kubectl -n <ns> annotate externalsecret <name> force-sync=$(date +%s) --overwrite` |
 | A new pod can't reach Postgres for a few seconds | Expected (NetworkPolicy start-up delay); clients must retry. |
 | Pods crash-loop on liveness right after a reboot | Cold start: every service starts at once. Give the probe more time (`initialDelaySeconds`, `failureThreshold`), as done for Polaris. |
