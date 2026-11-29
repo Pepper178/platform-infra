@@ -1,0 +1,10 @@
+{
+  "Rules": [
+    {
+      "ID": "expire-dbt-run-artifacts",
+      "Status": "Enabled",
+      "Filter": {"Prefix": ""},
+      "Expiration": {"Days": 30}
+    }
+  ]
+}

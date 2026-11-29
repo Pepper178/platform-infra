@@ -7,6 +7,6 @@ resources:
 # app OutOfSync -> sync -> the PostSync Job applies it (an app holding only hooks would never run them).
 configMapGenerator:
   - name: silo-lifecycle
-    files: [backups.json=backups-lifecycle.json]
+    files: [backups.json=backups-lifecycle.json, dbt-artifacts.json=dbt-artifacts-lifecycle.json]
 generatorOptions:
   disableNameSuffixHash: true
