@@ -1,45 +1,95 @@
 # platform-infra
 
-GitOps source of truth for the single-node **dev** data platform at **`https://data-dev.pepper.io`**.
-ArgoCD syncs `main` of this repo; everything running in the cluster is declared here.
+GitOps source of truth for a single-node data platform on Kubernetes (k3s). ArgoCD syncs `main` of this repo:
+everything running in the cluster is declared here. Companion repos (same GitHub owner):
 
-Related repos:
-[platform-images](https://github.com/Pepper178/platform-images) (every container image, built and pushed to GHCR) ·
-[platform-dags](https://github.com/Pepper178/platform-dags) (Airflow DAGs and dbt projects).
+- **platform-images**: every container image, built and pushed to GHCR. The cluster pulls only from there.
+- **platform-dags**: Airflow DAGs and dbt projects.
 
 ---
 
-## 1. What runs where
+## 0. Installation-specific values
+
+These docs never hard-code an installation. They use the placeholders below; the actual values live in the files
+listed (find every use with `git grep -n '<current value>'`, in all three repos).
+
+| Placeholder | Meaning | Set in |
+|---|---|---|
+| `<org>` | GitHub owner of the three repos; images are `ghcr.io/<org>/<name>` (lower case) | `apps/dev/*.yaml` (`repoURL`), image repositories in `values/` and `manifests/`, `bootstrap/Makefile` (`SYSTEM_REGISTRY`), `bootstrap/argocd.sh`, `scripts/check-images.sh`, `.github/` (workflows, CODEOWNERS); platform-images `infra-tags.yaml` + workflows; platform-dags workflows |
+| `<host>` | The one hostname of the platform; every UI is `https://<host>/<service>` | `values/base/*.yaml`, `manifests/routing/`, `manifests/pki/` (host certificate, CoreDNS rewrite), `manifests/keycloak/`, `manifests/starrocks/`, `bootstrap/make-ca.sh`, `scripts/check-hosts.sh`, `scripts/starrocks-token.sh`, `.github/workflows/infra-pr.yml`; platform-dags `dbt/*/profiles.yml` |
+| `<node-ip>` | LAN address of the node (what `<host>` resolves to) | DNS / hosts files only (see [bootstrap/README.md](bootstrap/README.md)) |
+| `<admin-cidr>` | Network allowed to reach admin-only routes | `manifests/routing/middlewares.yaml` (`ip-allowlist-admin`, plus the node's pod-network gateway) |
+| `<realm>` | Keycloak realm used for SSO | `manifests/keycloak/realm-*.yaml` and every OIDC setting in `values/base/*.yaml`, `manifests/starrocks/starrocks-init.sh`, `manifests/secrets/ranger.yaml`, `scripts/starrocks-token.sh` |
+| `<data-dir>` | k3s data directory (images and local-path volumes) on the node's large disk | `bootstrap/Makefile` (`K3S_DATA_DIR`) |
+| root CA name | Subject of the self-made root CA | `bootstrap/make-ca.sh`, `manifests/pki/` |
+
+**New installation:** create the three repos under your owner, replace the values above (one PR per repo), then
+follow section 4. Everything else (names of namespaces, buckets, catalogs, Vault paths, groups) is part of the
+platform design and stays as is.
+
+---
+
+## 1. Architecture
+
+```
+                         https://<host>/<service>          TCP 9030 (SQL)
+ people ──► DNS ──► Traefik (ingress) ─────────────────────────────┐
+                      │ /auth  /argocd /airflow /silo /ranger /starrocks /polaris
+                      ▼
+   Keycloak (SSO) ◄── every UI logs in here (groups: platform-admins, data-engineers, analysts)
+
+   Airflow ──(Cosmos runs dbt in task pods)──► StarRocks ──► Iceberg tables via Polaris ──► S3 (Silo)
+                                                  │  ▲
+                              raw_olist (JDBC) ◄──┘  └── Ranger (authorization, policies from Git)
+                              raw_ldz (FILES() views over S3)
+
+   Vault ──► External Secrets ──► Kubernetes Secrets (every password, key, token)
+   CloudNativePG: ONE Postgres for all services (airflow, polaris, ranger, keycloak + sample source)
+   cert-manager + trust-manager: TLS from our own root CA, CA bundle in every namespace
+```
 
 | Component | Namespace | URL / endpoint | Sync wave |
 |---|---|---|---|
 | Namespaces | (cluster) | | -10 |
-| Traefik (ingress, TCP 9030) | `ingress` | `https://data-dev.pepper.io` | 0 |
+| Traefik (ingress, TCP 9030) | `ingress` | `https://<host>` | 0 |
 | cert-manager | `cert-manager` | | 0 |
 | ArgoCD | `argocd` | `/argocd` | 0 |
 | Shared Traefik middlewares, IngressRoutes | (several) | | 1 |
-| Vault (KV v2 at `platform/`) | `vault` | internal `vault.vault:8200` | 5 (manual gate: `make vault-init`) |
-| External Secrets + per-namespace `SecretStore vault` | `external-secrets` | | 10 |
-| Root CA, ClusterIssuer `pepper-ca`, host cert, trust-manager, CoreDNS rewrite | `cert-manager`, `ingress`, `kube-system` | | 12 |
+| Vault (KV v2 at `platform/`) | `vault` | internal `vault.vault:8200` | 5 (**manual gate: `make vault-init`**) |
+| External Secrets + one `SecretStore vault` per namespace | `external-secrets` | | 10 |
+| Root CA, ClusterIssuer, host certificate, trust-manager bundle, CoreDNS rewrite | `cert-manager`, `ingress`, `kube-system` | | 12 |
 | CloudNativePG operator | `cnpg-system` | | 15 |
 | Postgres `platform-pg` (+ PgBouncer `platform-pg-pooler-rw`) | `platform-db` | internal `platform-pg-rw.platform-db:5432` | 20 |
-| Keycloak (realm `pepper`) | `keycloak` | `/auth` | 22 |
-| Silo (S3, pgsty MinIO fork) | `storage` | console `/silo` (admin LAN), S3 internal `silo.storage:9000` | 25 |
+| Keycloak (realm `<realm>`) | `keycloak` | `/auth` | 22 |
+| Silo (S3, pgsty MinIO fork) | `storage` | console `/silo/` (admin network), S3 internal `silo.storage:9000` | 25 |
 | Apache Polaris (Iceberg REST catalog `warehouse`) | `polaris` | `/polaris` (API only) | 30 |
-| Apache Ranger | `ranger` | `/ranger` | 40 |
-| StarRocks (shared-data, FE + CN) | `starrocks` | MySQL `data-dev.pepper.io:9030`, FE UI `/starrocks` (admin LAN) | 50 |
-| Airflow 3 | `airflow` | `/airflow` | 60 |
+| Apache Ranger | `ranger` | `/ranger` (admin network) | 40 |
+| StarRocks (shared-data, FE + CN) | `starrocks` | SQL `<host>:9030` (TLS available), FE UI `/starrocks` (admin network) | 50 |
+| Airflow 3 (KubernetesExecutor) | `airflow` | `/airflow` | 60 |
+
+### URLs and who gets in
+
+| URL | Login | `platform-admins` | `data-engineers` | `analysts` |
+|---|---|---|---|---|
+| `/auth/realms/<realm>/account` | Keycloak | own account | own account | own account |
+| `/argocd` | Keycloak SSO | admin | read-only | no access |
+| `/airflow` | Keycloak SSO | Admin | User (trigger/edit DAGs) | Viewer |
+| `/silo/` (admin network) | Keycloak SSO | `consoleAdmin` | `readwrite` | no access |
+| `/ranger` (admin network) | break-glass `admin` only (no SSO in Ranger 2.9) | | | |
+| `/starrocks` (admin network) | native `root` only (break-glass) | | | |
+| `/polaris` | API only (Polaris principals) | | | |
+| `<host>:9030` (SQL) | Keycloak token (see *Data access*) | everything | read everything | read `cube`, `rpt` |
 
 Data layout:
 
 - Postgres databases: `airflow`, `polaris`, `ranger`, `keycloak` (one role each) and `sample_olist` (sample source).
-- Silo buckets: `warehouse` (Iceberg, layers as namespaces `stg/marts/cube/rpt`), `ldz` (landed raw files),
+- Silo buckets: `warehouse` (Iceberg; layers as namespaces `stg`, `marts`, `cube`, `rpt`), `ldz` (landed raw files),
   `starrocks-data` (StarRocks storage volume), `airflow-logs`, `dbt-artifacts` (+ nightly Postgres dumps).
-- StarRocks catalogs: `warehouse` (Iceberg via Polaris), `raw_olist` (JDBC to `sample_olist`), database `raw_ldz`
-  (views over `FILES()` on `s3://ldz`).
+- StarRocks: catalog `warehouse` (Iceberg via Polaris), JDBC catalog `raw_olist` (to `sample_olist`), database
+  `raw_ldz` (views over `FILES()` on `s3://ldz`).
 
-People log in through **Keycloak** (realm `pepper`, groups `platform-admins`, `data-engineers`, `analysts`).
-Local admin accounts exist only where a service can't disable them; their passwords are break-glass in Vault.
+Local admin accounts exist only where a service cannot disable them; their passwords are break-glass values in Vault
+(section 6).
 
 ---
 
@@ -50,120 +100,187 @@ Local admin accounts exist only where a service can't disable them; their passwo
 | `charts.lock.yaml` | Every Helm chart, pinned (repo, chart, version). | yes |
 | `.charts/<svc>/` | Vendored charts, pulled by `scripts/vendor-charts.sh`. The directory *is* the chart. | **no** (except in-house `.charts/ranger/`) |
 | `values/base/<svc>.yaml` | Our settings on top of the chart's own `values.yaml`. Image **repositories** live here. | yes |
-| `values/dev/<svc>.yaml` | Dev overrides. Image **tags** and resources live here. | yes |
+| `values/dev/<svc>.yaml` | Environment overrides: image **tags**, resources. | yes |
 | `apps/dev/` | ArgoCD Applications (app-of-apps; `root.yaml` manages the rest). | yes |
-| `manifests/<area>/` | Plain manifests, one Application `manifests-<area>` per folder (kustomize when a `kustomization.yaml` exists). | yes |
-| `bootstrap/` | Makefile + scripts to build the platform from an empty machine. See [bootstrap/README.md](bootstrap/README.md). | yes |
-| `scripts/` | Repo tooling (vendoring, rendering, CI checks, sample data). | yes |
+| `manifests/<area>/` | Plain manifests; one Application `manifests-<area>` per folder (kustomize when a `kustomization.yaml` exists). | yes |
+| `bootstrap/` | Makefile + scripts to build the platform on an empty machine ([bootstrap/README.md](bootstrap/README.md)). | yes |
+| `scripts/` | Tooling: vendoring, rendering, CI checks, sample data, `starrocks-token.sh`, `check-fe-log-secrets.sh`. | yes |
 | `samples/olist/` | Sample-data schema. The data itself (`samples/.data/`) is never committed. | yes |
 | `images.lock.yaml` | Latest image pushed by platform-images CI, per package. Written by CI; ArgoCD ignores it. | no |
 
 Values layering for every chart: `.charts/<svc>/values.yaml` → `values/base/<svc>.yaml` → `values/dev/<svc>.yaml`.
-ArgoCD Applications use multi-source with a `$values` ref to this repo.
+ArgoCD Applications use multi-source with a `$values` ref to this repo. Manual deploy (only before ArgoCD exists, or
+for debugging): `make -C bootstrap helm-up SVC=<svc>`.
 
-Service → namespace map (used by scripts and `make helm-up`): [scripts/namespaces.sh](scripts/namespaces.sh).
+Service → namespace map (scripts and `make helm-up`): [scripts/namespaces.sh](scripts/namespaces.sh).
 
 ---
 
 ## 3. Tools you need
 
-`kubectl`, `helm` **v3.22**, `yq` **v4** (mikefarah), `git`, `gh` (logged in), `docker`, `jq`, `openssl`, `make`.
-Cluster access: `export KUBECONFIG=/etc/rancher/k3s/k3s.yaml` on the node (or a copy of it on your machine).
+`kubectl`, `helm` **v3.22**, `yq` **v4** (mikefarah), `git`, `gh` (logged in, admin on the repos), `docker`, `jq`,
+`openssl`, `make`. Cluster access: `export KUBECONFIG=/etc/rancher/k3s/k3s.yaml` on the node (or a copy of it).
 
-Hosts entry on every machine that opens the UIs (or an internal DNS record):
-
-```
-192.168.254.100  data-dev.pepper.io
-```
-
-Import `bootstrap/ca/pepper-root-ca.crt` into your OS/browser trust store (`make ca` prints how).
-Admin-only routes (`/silo`, `/starrocks`, TCP 9030) are allowed from `192.168.254.0/24` and the node itself
-(`manifests/routing/middlewares.yaml`).
+Every machine that opens the UIs must resolve `<host>` to `<node-ip>` and trust the root CA (`bootstrap/ca/*.crt`).
+How: [bootstrap/README.md](bootstrap/README.md).
 
 ---
 
 ## 4. Building the platform from scratch
 
-Run from `bootstrap/` on the node (details, DNS and user setup: [bootstrap/README.md](bootstrap/README.md)):
+Run from `bootstrap/` on the node. Total about 45 minutes, most of it ArgoCD rolling out the waves.
 
 | Step | Command | What it does |
 |---|---|---|
-| 1 | `make cluster` | Writes GHCR pull credentials for containerd (`make registry`), installs pinned k3s (Traefik disabled, data in `/data/k3s`, system images from `ghcr.io/pepper178`). Needs sudo. |
-| 2 | `make ca` | Creates `Pepper Root CA` in `bootstrap/ca/` (gitignored). Never overwrites an existing CA. |
-| 3 | `make argocd` | Installs ArgoCD and its read-only deploy key for this repo. |
-| 4 | `make root` | Applies the app-of-apps; ArgoCD deploys everything wave by wave. |
-| 5 | `make vault-init` | Initialises/unseals Vault, generates every secret, writes policies/roles. Prompts for the GHCR read token. Safe to re-run. |
-| 6 | `make seed-samples` | Loads the Olist sample data (needs a Kaggle token; see section 9). |
+| 1 | `make cluster` | Writes node pull credentials for GHCR (`make registry`, prompts for a GHCR read token), installs pinned k3s (Traefik disabled, data in `<data-dir>`, system images from GHCR). Needs sudo. |
+| 2 | `make ca` | Creates the root CA in `bootstrap/ca/` (gitignored). Never overwrites an existing CA: restore yours from the password manager before this step to keep it. |
+| 3 | `make argocd` | Installs ArgoCD and a read-only deploy key for this repo. |
+| 4 | `make root` | Applies the app-of-apps; ArgoCD deploys everything wave by wave and stops at Vault (wave 5). |
+| 5 | `make vault-init` | Initialises and unseals Vault, generates every secret, writes policies and roles, registers the platform-dags deploy key. Prompts for the GHCR read token. Safe to re-run (never overwrites). |
+| 6 | wait | All Applications Synced/Healthy: `kubectl -n argocd get applications`. |
+| 7 | `make seed-samples` | Loads the Olist sample data (needs a Kaggle token; section 9). |
+| 8 | first user | Create yourself in Keycloak ([bootstrap/README.md](bootstrap/README.md#users)). |
 
-After a node reboot: **`make vault-unseal`** (everything else recovers by itself).
+GHCR read token: a classic personal access token with **only** `read:packages`
+(GitHub → Settings → Developer settings → Tokens (classic)). Keep it in your password manager.
 
-> Back up `bootstrap/.vault-keys.json` (Vault unseal key + root token) and `bootstrap/ca/` in a password manager.
-> Both are gitignored and exist only on the node.
+**Back up** `bootstrap/.vault-keys.json` (Vault unseal key + root token) and `bootstrap/ca/` in a password manager.
+Both are gitignored and exist only on the node.
+
+**Rebuild on an empty machine:** uninstall k3s **with its data dir**
+(`sudo K3S_DATA_DIR=<data-dir> /usr/local/bin/k3s-uninstall.sh`; without the variable the script removes only the
+default directory and the old volumes survive), move the old `.vault-keys.json` aside (it belongs to the old Vault),
+then steps 1–8.
+
+**After a node reboot:** `make -C bootstrap vault-unseal`. Everything else recovers by itself (allow ~15 minutes:
+all services cold-start at once).
 
 ---
 
 ## 5. Everyday changes
 
-All changes go through a pull request to `main`. CI must pass (section 8); then merge and ArgoCD applies it
-(it polls Git about every 3 minutes; force it with `kubectl -n argocd annotate app <name> argocd.argoproj.io/refresh=hard --overwrite`).
+All changes go through a pull request to `main`; CI must pass (section 8), then merge and ArgoCD applies it (it polls
+Git about every 3 minutes; force: `kubectl -n argocd annotate app <name> argocd.argoproj.io/refresh=hard --overwrite`).
 
 ### Change a setting of a service
-Edit `values/base/<svc>.yaml` (or `values/dev/` for dev-only values). **Read `.charts/<svc>/values.yaml` for the
-exact key names first** — never guess keys. Render locally: `scripts/render-charts.sh <svc>`.
+Edit `values/base/<svc>.yaml` (or `values/dev/` for environment values). **Read `.charts/<svc>/values.yaml` for the
+exact key names first**; never guess keys. Render locally: `scripts/render-charts.sh <svc>`.
 
 ### Upgrade a chart
 1. Bump `version` in `charts.lock.yaml` (note the date in the comment).
 2. `make -C bootstrap vendor SVC=<svc>` and commit the whole `.charts/<svc>/` diff.
 3. Diff the chart's `values.yaml` for renamed keys; adjust `values/`.
-4. If the chart's default image changed, mirror the new image first (see "Images" below).
+4. If the chart's default image changed, mirror the new image first (platform-images), then point `values/` at it.
+5. PR; CI renders and validates; merge.
 
 ### Add a new service
 1. Add it to `charts.lock.yaml`, vendor it, add its namespace to `scripts/namespaces.sh` and `manifests/namespaces/`.
-2. Mirror every image it uses into platform-images (`mirror/<name>/Dockerfile`), then point `values/` at `ghcr.io/pepper178/...`.
-3. Write `values/base/<svc>.yaml` + `values/dev/<svc>.yaml`; disable bundled databases/Redis (one Postgres rule).
+2. Mirror every image it uses into platform-images (`mirror/<name>/Dockerfile`), then use `ghcr.io/<org>/...` in `values/`.
+3. Write `values/base/<svc>.yaml` + `values/dev/<svc>.yaml`; disable bundled databases/Redis (one-Postgres rule).
 4. Add `apps/dev/<svc>.yaml` (copy an existing one; set `sync-wave`, namespace, `releaseName`).
-5. Secrets: add Vault paths (section 6), an ExternalSecret in `manifests/secrets/<ns>.yaml`.
+5. Secrets: section 6 (*Add a secret*).
 6. Route: an IngressRoute in `manifests/routing/` under its own path (prefer the app's native base path; use a
    Traefik `stripPrefix` middleware only if the app has none).
+7. SSO: a client in `manifests/keycloak/realm-*.yaml` with its secret from Vault.
 
-### Images (all from `ghcr.io/pepper178`)
-The cluster pulls **only** from GHCR (CI step `check-images` fails anything else). Images are built in
-[platform-images](https://github.com/Pepper178/platform-images). A merge there opens **one PR here**
-(`chore(images): bump from platform-images <sha>`) that updates every reference; merge it to roll out.
-To pin a tag by hand, edit `values/dev/<svc>.yaml` (`image.tag`) or the full `image:` line in `manifests/`;
-list available tags with `gh api /user/packages/container/<name>/versions -q '.[].metadata.container.tags[]'`.
-Find where an image is used: `grep -rn 'ghcr.io/pepper178/<name>' values manifests`.
+### Images (all from `ghcr.io/<org>`)
+The cluster pulls **only** from GHCR (CI step `check-images` fails anything else). Images are built in platform-images;
+a merge there opens **one PR here** (`chore(images): bump from platform-images <sha>`) that updates every reference;
+merge it to roll out. To pin a tag by hand, edit `values/dev/<svc>.yaml` (`image.tag`) or the full `image:` line in
+`manifests/`; list tags with `gh api /user/packages/container/<name>/versions -q '.[].metadata.container.tags[]'`.
+Where an image is used: `git grep -n 'ghcr.io/<org>/<name>' values manifests`.
 
 ### Init / bootstrap Jobs
-Every bootstrap step is an ArgoCD hook Job (`PreSync`/`PostSync`, `hook-delete-policy: BeforeHookCreation`) and
-must be safe to re-run: `keycloak-config-cli`, `polaris-admin-bootstrap`, `polaris-bootstrap`, `starrocks-init`,
-`ranger-init`, `airflow-pools`. They run again on every sync of their app. Hooks run only inside a sync operation, and
-ArgoCD does not count hooks as app resources: an app holding **only** hooks is Synced from the start and its hooks
-never fire. Always ship the hook's input as a normal resource (ConfigMap) in the same app; changing it then
-triggers a sync and the hook. Jobs that connect to Postgres or other protected
-services must retry their first connection: NetworkPolicy rules need a few seconds to admit a new pod.
+Every bootstrap step is an ArgoCD hook Job (`PreSync`/`PostSync`, `hook-delete-policy: BeforeHookCreation`) and must be
+safe to re-run: `keycloak-config-cli`, `airflow-keycloak-authz`, `polaris-admin-bootstrap`, `polaris-bootstrap`,
+`starrocks-init`, `ranger-init`, `airflow-pools`. They run again on every sync of their app.
+
+- Hooks run only inside a sync operation, and ArgoCD does not count hooks as app resources: an app holding **only**
+  hooks is Synced from the start and its hooks never fire. Ship the hook's input as a normal resource (ConfigMap) in
+  the same app; changing it then triggers a sync and the hook.
+- Jobs that connect to Postgres or other protected services must retry their first connection: NetworkPolicy rules
+  need a few seconds to admit a new pod.
 
 ---
 
-## 6. Secrets
+## 6. Secrets (Vault)
 
-- **Nothing secret goes in Git** (gitleaks runs in CI). Values live in **Vault** (KV v2, mount `platform/`),
-  generated by `make vault-init`, and reach pods as Kubernetes Secrets through **External Secrets**.
-- Paths: `platform/db/<db>`, `platform/silo/<user>`, `platform/polaris/<principal>`, `platform/starrocks/<user>`,
-  `platform/airflow/*`, `platform/ranger/*`, `platform/keycloak/*`, `platform/pki/root-ca`, `platform/github/ghcr-pull`.
-- Each namespace has a `SecretStore vault` (Kubernetes auth, role = namespace, ServiceAccount `vault-auth`,
-  audience `vault`). The Vault policy for a namespace allows `platform/<ns>/*` plus the shared paths listed in
-  `bootstrap/vault-init.sh` (`SHARED=...`). A store cannot read another namespace's secrets.
-- **Add a secret:** add its generation to `bootstrap/vault-init.sh` (it never overwrites existing values), extend
-  the namespace's shared paths if needed, re-run `make vault-init`, then add an `ExternalSecret`.
-- **Rotate a secret:** write the new value in Vault (pass JSON on stdin so no newline sneaks in, e.g.
-  `vault kv patch -mount=platform db/airflow - <<<'{"password":"..."}'`); ESO picks it up within its refresh
-  interval (5 min for DB roles), CNPG re-applies role passwords automatically.
-- Break-glass logins (avoid day to day): Keycloak `keycloak/admin`, Silo `silo/root`, Polaris `polaris/root`,
-  StarRocks `starrocks/root`, Ranger `ranger/admin`. Vault root token: `bootstrap/.vault-keys.json`.
+**Nothing secret goes in Git** (gitleaks runs in CI). Every password, key and token lives in **Vault** and reaches
+pods as a normal Kubernetes Secret.
 
-Read a value (on the node):
-`kubectl -n <ns> get secret <name> -o jsonpath='{.data.<key>}' | base64 -d`
+### How it fits together
+
+```
+bootstrap/vault-init.sh          Vault (KV v2, mount "platform")         External Secrets (per namespace)      pod
+generates the value once  ──►    platform/db/airflow               ──►   ExternalSecret "airflow-metadata" ──► env / file
+                                   {username, password}                  writes Secret "airflow-metadata"
+                                 Vault policy "airflow" decides which
+                                 paths namespace airflow may read
+```
+
+- **A Vault path** (`platform/<area>/<name>`) holds one or more fields, e.g. `platform/db/airflow` has `username` and
+  `password`. Areas: `db`, `silo`, `polaris`, `starrocks`, `airflow`, `ranger`, `keycloak`, `pki`, `github`.
+- **Pods never talk to Vault.** In each namespace a `SecretStore vault` logs in to Vault with that namespace's
+  ServiceAccount (`vault-auth`, Vault role = namespace name). An **`ExternalSecret`** (in Git, no values) says
+  "copy field X of path Y into Secret Z, key K" and refreshes it on its `refreshInterval`.
+- **Access control:** the Vault policy of a namespace allows `platform/<namespace>/*` plus the shared paths listed for
+  it in `bootstrap/vault-init.sh` (`SHARED=...`). A namespace cannot read another namespace's secrets.
+- **Generation:** `make vault-init` creates every value that does not exist yet (random passwords, keys) and never
+  changes an existing one. That is why it is safe to re-run.
+
+Read a value (on the node): `kubectl -n <ns> get secret <name> -o jsonpath='{.data.<key>}' | base64 -d`.
+Vault CLI as root (token in `bootstrap/.vault-keys.json`): `kubectl -n vault exec -it vault-0 -- sh`, then
+`export VAULT_TOKEN=...` and `vault kv get -mount=platform db/airflow`.
+
+### Add a secret
+
+Example: a new service `foo` (namespace `foo`) needs an API key.
+
+1. **Generate it** in `bootstrap/vault-init.sh` (section *generated secrets*), next to the similar ones:
+   `K="$(pw 40)" j api_key=K | kv_put_new foo/api`
+   A value you receive from outside (a vendor token) is not generated: write it once by hand instead (step 5).
+2. **Allow access.** Paths under `platform/foo/*` are readable by namespace `foo` automatically. If another namespace
+   needs it too (or the path is outside its area), add it to that namespace's entry in `SHARED=(...)`.
+3. **Apply:** `make -C bootstrap vault-init` (adds only what's missing, rewrites policies).
+4. **Deliver it:** in `manifests/secrets/foo.yaml` add an `ExternalSecret` (copy one from another file):
+   `remoteRef: {key: foo/api, property: api_key}` → Secret `foo-api`, key `api_key`. Reference that Secret in the
+   chart values (`valueFrom.secretKeyRef` / `existingSecret`). PR, merge.
+5. **Values from outside** (never in a chat, never in a file in Git): pass them on stdin, so they don't appear in
+   shell history or process lists, as JSON (which also avoids a trailing newline in the value):
+   `kubectl -n vault exec -i vault-0 -- sh -c 'VAULT_TOKEN=... vault kv put -mount=platform foo/api -' <<<'{"api_key":"..."}'`
+
+### Rotate a secret
+
+Rotation = put a new value in Vault, then make every consumer use it. Three steps:
+
+1. **New value in Vault** (`patch` keeps the other fields of the path):
+   `kubectl -n vault exec -i vault-0 -- sh -c 'VAULT_TOKEN=... vault kv patch -mount=platform db/airflow -' <<<'{"password":"<new>"}'`
+   Generate a value with `openssl rand -base64 48 | tr -dc A-Za-z0-9 | head -c 32`.
+2. **Refresh the Kubernetes Secret(s)** now instead of waiting for the refresh interval (5 min to 1 h):
+   `kubectl -n <ns> annotate externalsecret <name> force-sync=$(date +%s) --overwrite`
+   (find them: `git grep -n 'key: db/airflow' manifests`).
+3. **Make the consumer use it.** Most programs read secrets only at start, so restart them; some changes are applied
+   by the platform itself:
+
+| Secret | What applies it | What you do |
+|---|---|---|
+| Postgres role passwords `db/*` | CNPG changes the role password automatically | restart the service using it (`kubectl -n <ns> rollout restart deploy/<name>`); `db/raw_reader`: re-sync `manifests-starrocks` (starrocks-init recreates the `raw_olist` catalog) |
+| StarRocks `starrocks/dbt` | starrocks-init sets it on its next run | re-sync `manifests-starrocks`; Airflow task pods read it at start (nothing to restart) |
+| StarRocks catalog credentials (`polaris/starrocks`, `silo/starrocks`, `silo/ldz-reader`) | starrocks-init recreates the catalog when the credentials change (fingerprint in the catalog comment) | change the source system first (Polaris principal, Silo user), then re-sync `manifests-starrocks` |
+| Silo service users `silo/<user>` | the Silo chart's user provisioning on sync | re-sync `silo`, then restart/re-sync the consumers |
+| Keycloak client secrets `keycloak/clients/*` | keycloak-config-cli writes them into Keycloak on sync | re-sync `manifests-keycloak`, then restart the service using the client |
+| Ranger plugin account `ranger/plugins` | ranger-init sets the password on sync | re-sync `ranger`, then restart `starrocks-fe-0` |
+| GHCR pull token `github/ghcr-pull` | ESO refreshes the namespaces' pull Secrets | node credentials: `make -C bootstrap registry RESTART_K3S=1` |
+| **Set once at first start** (break-glass): Keycloak `keycloak/admin`, Ranger `ranger/admin`, StarRocks `starrocks/root`, Silo `silo/root` | nothing: the service keeps its own copy after the first start | **change it in the service first** (admin console / `SET PASSWORD` / ...), **then** write the same value to Vault |
+| Vault unseal key / root token | not stored in Vault | `vault operator rekey` / new root token; update `bootstrap/.vault-keys.json` and its backup |
+
+Re-sync an app: `kubectl -n argocd exec argocd-application-controller-0 -- argocd app sync argocd/<app> --core --async`.
+After rotating StarRocks catalog credentials, check `scripts/check-fe-log-secrets.sh` (counts secrets in FE logs,
+prints no values).
+
+Break-glass logins (avoid day to day): Keycloak `keycloak/admin` (realm `master`), Silo `silo/root`, Polaris
+`polaris/root`, StarRocks `starrocks/root`, Ranger `ranger/admin`. The Keycloak admin is created by Keycloak on its
+first start from `KC_BOOTSTRAP_ADMIN_*` (Secret `keycloak-admin`); later Vault changes do not change it.
 
 ---
 
@@ -171,23 +288,25 @@ Read a value (on the node):
 
 | Task | How |
 |---|---|
-| Add a user | Keycloak admin console, realm `pepper` (steps in [bootstrap/README.md](bootstrap/README.md)). Users are never in Git. |
-| Change realm, groups, OIDC clients | `manifests/keycloak/realm-pepper.yaml` (applied by keycloak-config-cli; groups not listed are removed). Client secrets come from Vault via `$(env:<CLIENT>_CLIENT_SECRET)`. |
+| Add a user | Keycloak admin console, realm `<realm>` ([bootstrap/README.md](bootstrap/README.md#users)). Users are never in Git. |
+| Change realm, groups, OIDC clients | `manifests/keycloak/realm-*.yaml` (applied by keycloak-config-cli; groups not listed are removed). Client secrets come from Vault via `$(env:<CLIENT>_CLIENT_SECRET)`. |
 | ArgoCD access | `values/base/argo-cd.yaml` `configs.rbac` (`platform-admins` → admin, `data-engineers` → read-only). Local admin is disabled. |
 | New Postgres database/role | `values/base/cnpg-cluster.yaml` `cluster.roles` + `manifests/postgres/databases.yaml` + `role-secrets.yaml` + Vault `platform/db/<db>`. `pg_hba` only allows each role into the database with its own name (`sameuser`). |
 | New bucket / S3 user | `values/base/silo.yaml` (`buckets`, `policies`, `users`) + Vault `platform/silo/<user>`. |
 | Polaris catalog roles / principals | `manifests/polaris/polaris-bootstrap.py`. New principals' credentials are written back to Vault. |
-| StarRocks native users, catalogs, raw views, security integrations | `manifests/starrocks/starrocks-init.sh`. Quote the reserved word `` `cube` ``. Never `ALTER CATALOG` (see Troubleshooting); credential changes recreate the catalog automatically. |
-| Who may read/write what in StarRocks | Ranger policies in `.charts/ranger/files/policies/*.json` (see *Data access* below). No `GRANT`s. |
-| New raw source | JDBC: a `CREATE EXTERNAL CATALOG` in `starrocks-init.sh` (driver is in the FE and CN images). Files: land them in `ldz` with a stamped `load_date` column and add a view (see the note in `starrocks-init.sh`). |
-| Airflow access per group | Keycloak client roles of `airflow` on each group in `realm-pepper.yaml` (`platform-admins` → Admin, `data-engineers` → User, `analysts` → Viewer). Permissions/policies are created by the `airflow-keycloak-authz` PostSync Job (provider CLI `create-all`, then both decision strategies set to AFFIRMATIVE). |
-| DAGs and dbt models | Live in [platform-dags](https://github.com/Pepper178/platform-dags); Airflow git-syncs its branch `deploy/dev` (main + dbt manifest, written by its CI). No change here needed. |
+| StarRocks native users, catalogs, raw views, security integrations | `manifests/starrocks/starrocks-init.sh`. Quote the reserved word `` `cube` ``. Never `ALTER CATALOG` (section 10). |
+| Who may read/write what in StarRocks | Ranger policies in `.charts/ranger/files/policies/*.json` (*Data access* below). No `GRANT`s. |
+| New raw source: database | A JDBC `CREATE EXTERNAL CATALOG` in `starrocks-init.sh` through its `catalog()` helper (the driver is in the FE and CN images), a read-only Postgres role + Vault path, a Ranger policy for `dbt` (and `data-engineers`), a `sources:` entry in the dbt project. |
+| New raw source: files | Land them in `s3://ldz/<source>/<dataset>/load_date=<date>/` with a stamped `load_date` column (see `scripts/seed-samples.sh`), add a `raw_ldz` view in `starrocks-init.sh` (views can only be created once files exist), add it to the dbt sources. |
+| New dbt project | In platform-dags: `dbt/<name>/` with its own `profiles.yml` and a DAG `dags/dbt_<name>.py` + `.md` (its `dags/README.md`). Here: a Ranger policy if it writes outside `warehouse`. |
+| Airflow access per group | Keycloak client roles of `airflow` per group in `realm-*.yaml`. Permissions are created by the `airflow-keycloak-authz` PostSync Job. |
+| DAGs and dbt models | platform-dags; Airflow git-syncs its branch `deploy/dev` (main + dbt manifest, written by its CI). |
 | Airflow pools | `manifests/airflow/airflow-pools-configmap.yaml` (`pools.json`); the `airflow-pools` PostSync Job imports it on every change. |
 | Backups | CronJob `pg-dump-nightly` (02:00 UTC) → `s3://dbt-artifacts/backups/<db>/<date>.sql.gz`, newest 7 kept. Run now: `kubectl -n platform-db create job --from=cronjob/pg-dump-nightly pgdump-manual`. |
 
 ### Data access: Ranger + StarRocks
 
-StarRocks authorizes every statement with **Apache Ranger** (fe.conf `access_control = ranger`, external catalogs
+StarRocks authorizes every statement with **Apache Ranger** (fe.conf `access_control = ranger`; external catalogs
 `"catalog.access.control" = "ranger"`). Ranger service `starrocks_dev`, policies from Git:
 
 | Who | Access |
@@ -199,29 +318,23 @@ StarRocks authorizes every statement with **Apache Ranger** (fe.conf `access_con
 
 - **Change a policy:** edit `.charts/ranger/files/policies/*.json`, PR, merge. ArgoCD syncs `ranger`; the
   `ranger-init` PostSync Job creates/updates policies by name and **deletes policies not in Git** (UI edits are
-  overwritten). The FE polls Ranger every 30 s. Each file groups policies by resource level; Ranger allows each
-  access type only on one level (`usage`: catalog, `create table`: database, `insert`/`delete`/`drop`: table,
-  `select`: column or view) and rejects two policies with identical resources, so add principals to the existing
-  policy instead of copying it.
+  overwritten). The FE polls Ranger every 30 s. Ranger allows each access type only on one resource level (`usage`:
+  catalog, `create table`: database, `insert`/`delete`/`drop`: table, `select`: column or view) and rejects two
+  policies with identical resources, so add principals to the existing policy instead of copying it.
 - **Users and groups** come from Keycloak: CronJob `ranger-usersync` (every 15 min) mirrors users, groups and
-  memberships into Ranger; the FE plugin reads memberships from Ranger's userstore (`use.rangerGroups`). Adding a
-  person to a Keycloak group gives SQL access within ~15 min. Run it now:
-  `kubectl -n ranger create job --from=cronjob/ranger-usersync usersync-now`. It never deletes Ranger users; leavers
-  lose their group memberships.
-- **SQL login (people):** Keycloak username + a Keycloak token as credential, over TLS (port 9030 accepts TLS;
-  certificate from `pepper-ca`). Get a token with `scripts/starrocks-token.sh` (browser login, device flow, token
-  valid ~5 min to connect), then connect with a MySQL OpenID Connect client: mysql 9.2+
-  `--authentication-openid-connect-client-id-token-file`, Connector/J 9.1+ (DBeaver) `idTokenFile`, or
-  mysql-connector-python 9.x `openid_token_file`. Examples in the script header. Integration `keycloak` (OAuth2
-  authorization code) also exists for clients that speak StarRocks' `authentication_oauth2_client`.
-  `authentication_chain = native,keycloak_jwt,keycloak`: `root` and `dbt` are native.
-- **Audit:** no Solr/Elasticsearch, so the plugin writes decisions as JSON lines to
-  `/opt/starrocks/fe/log/ranger-audit/starrocks_ranger_audit.log` in the FE pod (`"result":0` = denied):
-  `kubectl -n starrocks exec starrocks-fe-0 -c fe -- grep '"result":0' /opt/starrocks/fe/log/ranger-audit/starrocks_ranger_audit.log | tail`.
-- **Ranger UI** `https://data-dev.pepper.io/ranger` (admin LAN): break-glass `admin` (Vault `ranger/admin`) only.
-  Ranger 2.9 has no Keycloak/OIDC login (Knox SSO only); look, don't edit: Git is the source of truth.
+  memberships into Ranger; the FE plugin reads memberships from Ranger's userstore. Adding a person to a Keycloak
+  group gives SQL access within ~15 min (now: `kubectl -n ranger create job --from=cronjob/ranger-usersync
+  usersync-now`). It never deletes Ranger users; leavers lose their memberships.
+- **SQL login (people):** Keycloak username + a Keycloak token as credential, over TLS. `scripts/starrocks-token.sh`
+  gets a token (browser login, device flow; valid ~5 min to connect), then use a MySQL OpenID Connect client: mysql
+  9.2+ (`--authentication-openid-connect-client-id-token-file`), Connector/J 9.1+ / DBeaver (`idTokenFile`,
+  `sslMode=VERIFY_IDENTITY`), mysql-connector-python 9.x (`openid_token_file`). `root` and `dbt` are native users
+  (`authentication_chain = native,keycloak_jwt,keycloak`).
+- **Audit:** the plugin writes decisions as JSON lines to `/opt/starrocks/fe/log/ranger-audit/starrocks_ranger_audit.log`
+  in the FE pod (`"result":0` = denied).
+- **Ranger UI** (`/ranger`, admin network): break-glass `admin` only; look, don't edit: Git is the source of truth.
 - **Plugin account:** the FE downloads policies and the userstore as internal Ranger user `starrocks-plugin`
-  (Vault `ranger/plugins`, kept in sync by `ranger-init`); Ranger 2.9 refuses anonymous plugin downloads.
+  (Vault `ranger/plugins`, kept in sync by `ranger-init`).
 
 ---
 
@@ -232,9 +345,9 @@ Runs on every PR and on `main`. All jobs are required by branch protection.
 | Job | Checks | Run locally |
 |---|---|---|
 | `charts-verify` | `.charts/` exactly matches `charts.lock.yaml` | `scripts/vendor-charts.sh && git status --porcelain .charts` |
-| `lint-template` | `helm lint`/`template` of every chart with values; kustomize build of `manifests/`; every image from `ghcr.io/pepper178/`; kubeconform | `scripts/render-charts.sh && scripts/render-manifests.sh && scripts/check-images.sh` |
+| `lint-template` | `helm lint`/`template` of every chart with values; kustomize build of `manifests/`; every image from `ghcr.io/<org>/`; kubeconform | `scripts/render-charts.sh && scripts/render-manifests.sh && scripts/check-images.sh` |
 | `gitleaks` | no secrets in the PR's commits | `docker run --rm -v "$PWD:/repo" -w /repo ghcr.io/gitleaks/gitleaks:v8.30.1 dir . --config .gitleaks.toml` |
-| `hosts` | `values/` references no host other than `data-dev.pepper.io` (cluster-internal names allowed) | `scripts/check-hosts.sh` |
+| `hosts` | `values/` references no host other than `<host>` (cluster-internal names allowed) | `scripts/check-hosts.sh` |
 
 Conventions: small commits, one concern each, conventional messages (`feat(polaris): ...`, `fix(...)`, `chore(...)`);
 rebase-merge (linear history). CODEOWNERS covers `values/` and `.charts/`.
@@ -243,7 +356,7 @@ rebase-merge (linear history). CODEOWNERS covers `values/` and `.charts/`.
 
 ## 9. Sample data
 
-`make -C bootstrap seed-samples [LOAD_DATE=yyyy-mm-dd]` (default: today) needs a Kaggle credential on your machine
+`make -C bootstrap seed-samples [LOAD_DATE=yyyy-mm-dd]` (default: today) needs a Kaggle credential on the machine
 (`~/.kaggle/kaggle.json`, or `KAGGLE_USERNAME`+`KAGGLE_KEY`, or `KAGGLE_API_TOKEN`) and accepted dataset terms for
 `olistbr/brazilian-ecommerce` and `olistbr/marketing-funnel-olist`. It reloads `sample_olist` (truncate + copy, safe
 to re-run), lands the marketing CSVs in `ldz/olist_marketing/*/load_date=<date>/`, and re-syncs `starrocks-init` so the
@@ -257,20 +370,24 @@ to re-run), lands the marketing CSVs in `ldz/olist_marketing/*/load_date=<date>/
 |---|---|
 | Everything with secrets broken after a reboot | `make -C bootstrap vault-unseal` |
 | Vault image changed but pod didn't restart | The chart uses `OnDelete`: `kubectl -n vault delete pod vault-0`, then `make vault-unseal`. |
+| `make vault-init` refuses: "not initialised but .vault-keys.json exists" | The file belongs to an old Vault: move it aside (keep it until you're sure), re-run. |
 | An app keeps retrying an old commit | A running sync doesn't switch commits. Cancel it: `kubectl -n argocd exec argocd-application-controller-0 -- argocd app terminate-op argocd/<app> --core`; auto-sync then starts on `main`. |
+| A PostSync hook never ran | The app contains only hooks (section 5, *Init / bootstrap Jobs*). Add the hook's input as a ConfigMap to the app. |
 | ExternalSecret stuck in error after Vault was sealed | `kubectl -n <ns> annotate externalsecret <name> force-sync=$(date +%s) --overwrite` |
 | A new pod can't reach Postgres for a few seconds | Expected (NetworkPolicy start-up delay); clients must retry. |
+| Pods crash-loop on liveness right after a reboot | Cold start: every service starts at once. Give the probe more time (`initialDelaySeconds`, `failureThreshold`), as done for Polaris. |
+| `ImagePullBackOff` with `lookup ghcr.io: Try again` | Transient DNS on the node; kubelet retries by itself. Persistent: check the node's DNS and `make registry`. |
 | `/silo` blank page | Use `/silo/` (Traefik redirects); the console only works with the trailing slash. |
-| Admin route returns 403 from the node | `data-dev.pepper.io` must resolve to `192.168.254.100`, not `127.0.0.1`. |
+| Admin route returns 403 | Your source address is outside `<admin-cidr>`; on the node itself, `<host>` must resolve to `<node-ip>`, not `127.0.0.1`. |
 | `raw_ldz` filter/aggregation on a path column returns nothing | StarRocks 4.1.8 bug with `columns_from_path`; read `load_date` from the file (already done). |
-| Airflow pods stuck in `wait-for-airflow-migrations` | Migrations run as an ArgoCD **Sync** hook (`migrateDatabaseJob.useHelmHooks: false`); the chart's Helm post-install hook would deadlock. Re-sync the `airflow` app. |
-| Airflow login loops / Keycloak "Invalid redirect uri" | The api-server needs `--proxy-headers` (set in `values/base/airflow.yaml`) so redirect URIs are `https://`. |
+| Airflow pods stuck in `wait-for-airflow-migrations` | Migrations run as an ArgoCD **Sync** hook (`migrateDatabaseJob.useHelmHooks: false`); re-sync the `airflow` app. |
+| Airflow login loops / "Invalid redirect uri" | The api-server needs `--proxy-headers` (set in `values/base/airflow.yaml`). |
 | Airflow user gets 403 everywhere | Check the `airflow-keycloak-authz` Job log: resource server and `Admin` permission must be AFFIRMATIVE; the user's group needs an `airflow` client role. |
-| Airflow ↔ Keycloak 404 on token calls | `[keycloak_auth_manager] server_url` must end with `/` (python-keycloak drops `/auth` otherwise). |
+| Airflow ↔ Keycloak 404 on token calls | `[keycloak_auth_manager] server_url` must end with `/`. |
 | git-sync `Load key ... error in libcrypto` | The SSH key lost its final newline; the `airflow-git-sync` ExternalSecret re-adds it. |
-| StarRocks FE crash-loops right after a Ranger config change | Parse error in `ranger-starrocks-*.xml` (e.g. `--` inside an XML comment) hides the whole plugin config ("Ranger URL is null"). Check `fe.log` in the FE log volume. |
-| `Access denied; you need ... privilege` in StarRocks | Expected when no policy matches. See the audit log (above), then the policy files. New Keycloak group member: wait for `ranger-usersync` or run it now. |
-| SQL client: `authentication_openid_connect_client cannot be loaded` / "connection is insecure" | Token logins need a MySQL OpenID Connect client (mysql 9.2+, Connector/J 9.1+, mysql-connector-python 9.x) **and** TLS. |
-| Catalog secrets in FE logs | StarRocks 4.1.8 logs all catalog properties in plain text on `ALTER CATALOG` (and on journal replay): starrocks-init never alters catalogs; never do it by hand. Known limitations: the `raw_ldz` view SQL (read-only `ldz-reader` key) is logged when views are created; `fe.audit.log` does not mask `iceberg.catalog.oauth2.credential` (once per `warehouse` catalog creation). Check with `scripts/check-fe-log-secrets.sh` (counts only, exit 1 on anything unexpected). |
-| SQL TLS certificate renewed but clients still see the old one | The FE reads its keystore at start: `kubectl -n starrocks delete pod starrocks-fe-0` (yearly). |
-| ArgoCD UI shows `ComparisonError` for a service | Its values files don't exist yet (service not built yet) — deploys nothing, harmless. |
+| StarRocks FE crash-loops after a Ranger config change | Parse error in `ranger-starrocks-*.xml` (e.g. `--` inside an XML comment) hides the whole plugin config ("Ranger URL is null"). Check `fe.log` on the FE log volume. |
+| `Access denied; you need ... privilege` in StarRocks | No policy matches: see the Ranger audit log, then the policy files. New group member: wait for `ranger-usersync` or run it now. |
+| SQL client: `authentication_openid_connect_client cannot be loaded` / "connection is insecure" | Token logins need a MySQL OpenID Connect client **and** TLS. |
+| Catalog secrets in FE logs | StarRocks 4.1.8 logs all catalog properties in plain text on `ALTER CATALOG` (and on journal replay): starrocks-init never alters catalogs; never do it by hand. Known limitations: `raw_ldz` view SQL (read-only `ldz-reader` key) is logged when views are created; `fe.audit.log` does not mask `iceberg.catalog.oauth2.credential` (once per catalog creation). Check: `scripts/check-fe-log-secrets.sh`. |
+| SQL TLS certificate renewed but clients see the old one | The FE reads its keystore at start: `kubectl -n starrocks delete pod starrocks-fe-0` (yearly). |
+| ArgoCD shows `ComparisonError` for a service | Its values files don't exist yet (service not built yet): deploys nothing, harmless. |
