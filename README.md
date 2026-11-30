@@ -1149,6 +1149,7 @@ to re-run), lands the marketing CSVs in `ldz/olist_marketing/*/load_date=<date>/
 | A user created in the Keycloak console has no email / cannot join a group | Keycloak cannot create users or change groups in lldap. Delete it there; create the person with `scripts/ldap-user.sh`. |
 | Metabase says the login is invalid for a valid person | Metabase only admits members of the platform groups (`MB_LDAP_USER_FILTER`): `scripts/ldap-user.sh join <user> <group>`. |
 | `ldap-init` fails: "lldap not reachable or admin password wrong" | After rotating `ldap/admin`, lldap needs a restart to apply it: `kubectl -n ldap rollout restart deploy/lldap`, then re-sync `manifests-ldap`. |
+| Metabase runs but has no StarRocks databases / no group mapping | `metabase-init` (PostSync) did not run, e.g. the first start took longer than the sync (slow image download): re-sync `manifests-metabase`, then `kubectl -n metabase logs job/metabase-init`. |
 | lldap web UI | Not on `<host>`: `kubectl -n ldap port-forward svc/lldap 17170:17170`, then `http://localhost:17170`. |
 
 <sub>[↑ Contents](#contents)</sub>

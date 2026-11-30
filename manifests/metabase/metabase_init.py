@@ -80,18 +80,33 @@ mapping = {f"cn={ldap},{LDAP_GROUPS_DN}": [existing[mb]] for ldap, mb in GROUPS.
 call("PUT", "/api/setting/ldap-group-mappings", {"value": mapping}, session=session)
 log("LDAP group mapping:", ", ".join(f"{ldap} -> {mb}" for ldap, mb in GROUPS.items()))
 
-# 3. StarRocks connections
+# 3. StarRocks connections (retried: a connection test can fail while Metabase is still syncing another database)
+def retry(fn, what, tries=5):
+    for i in range(tries):
+        try:
+            return fn()
+        except SystemExit as e:
+            if i == tries - 1:
+                raise
+            log(f"{what}: {str(e)[:120]} (retry {i + 1}/{tries - 1} in 20 s)")
+            time.sleep(20)
+
+
 dbs = call("GET", "/api/database", session=session)
 dbs = {d["name"]: d for d in (dbs.get("data", []) if isinstance(dbs, dict) else dbs)}
+if "Sample Database" in dbs:  # Metabase's demo database (installations before MB_LOAD_SAMPLE_CONTENT=false)
+    call("DELETE", f"/api/database/{dbs['Sample Database']['id']}", session=session)
+    log("database Sample Database (Metabase demo): removed")
 for name, dbname in DATABASES.items():
     details = {"host": os.environ["STARROCKS_HOST"], "port": 9030, "dbname": dbname,
                "user": os.environ["STARROCKS_USER"], "password": os.environ["STARROCKS_PASSWORD"],
                "ssl": False, "tunnel-enabled": False}
     if name in dbs:
-        call("PUT", f"/api/database/{dbs[name]['id']}", {"details": details}, session=session)
+        db_id = dbs[name]["id"]
+        retry(lambda: call("PUT", f"/api/database/{db_id}", {"details": details}, session=session), name)
         log(f"database {name} ({dbname}): updated")
     else:
-        call("POST", "/api/database", {"engine": "mysql", "name": name, "details": details, "is_full_sync": True},
-             session=session)
+        body = {"engine": "mysql", "name": name, "details": details, "is_full_sync": True}
+        retry(lambda: call("POST", "/api/database", body, session=session), name)
         log(f"database {name} ({dbname}): created")
 log("done")

@@ -28,6 +28,7 @@ spec:
             - {name: MB_DB_CONNECTION_URI, value: "jdbc:postgresql://platform-pg-rw.platform-db:5432/metabase?sslmode=require"}
             - {name: MB_ANON_TRACKING_ENABLED, value: "false"}
             - {name: MB_CHECK_FOR_UPDATES, value: "false"}
+            - {name: MB_LOAD_SAMPLE_CONTENT, value: "false"}   # no demo database / examples
             # LDAP login (lldap, namespace ldap). Only members of a platform group may log in.
             - {name: MB_LDAP_ENABLED, value: "true"}
             - {name: MB_LDAP_HOST, value: lldap.ldap.svc.cluster.local}
