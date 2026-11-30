@@ -111,7 +111,7 @@ uploads it to Vault (`platform/pki/root-ca`); cert-manager issues the host certi
 CA bundle in every namespace.
 
 Import the `.crt` into the OS/browser trust store of every machine that opens the UIs (instructions printed by
-`make ca`), and into DBeaver/JDBC trust stores for SQL over TLS.
+`make ca`), and, optionally, into DBeaver to verify the SQL server certificate ([SQL clients](../README.md#107-sql-clients)).
 
 <sub>[↑ Contents](#contents)</sub>
 

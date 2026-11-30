@@ -80,9 +80,8 @@ Section numbers and the contents list are generated: edit headings, then run `py
   - [10.6 Polaris and Ranger](#106-polaris-and-ranger)
   - [10.7 SQL clients](#107-sql-clients)
     - [10.7.1 DBeaver](#1071-dbeaver)
-    - [10.7.2 mysql and Python](#1072-mysql-and-python)
-    - [10.7.3 Querying the catalogs](#1073-querying-the-catalogs)
-    - [10.7.4 SQL login problems](#1074-sql-login-problems)
+    - [10.7.2 Querying the catalogs](#1072-querying-the-catalogs)
+    - [10.7.3 SQL login problems](#1073-sql-login-problems)
 - [11. Backups and restore](#11-backups-and-restore)
   - [11.1 What is backed up](#111-what-is-backed-up)
   - [11.2 Access and limits](#112-access-and-limits)
@@ -200,7 +199,7 @@ groups or a new service.
  │ LDAP directory (lldap)       │◄────────────────────────│ Keycloak     │───groups────►│ ArgoCD RBAC, Airflow roles,  │
  │ namespace ldap               │ writes passwords only   │ realm <realm>│              │ Silo policies                │
  │ - people + passwords         │                         └──────────────┘              └──────────────────────────────┘
- │ - groups: platform-admins,   │◄── password check ── StarRocks SQL (DBeaver, mysql) ──► Ranger policies (groups
+ │ - groups: platform-admins,   │◄── password check ── StarRocks SQL (DBeaver) ─────────► Ranger policies (groups
  │   data-engineers, analysts   │                                                          from Keycloak via usersync)
  │                              │◄── password check ── Metabase ─────────────────────────► Metabase groups (mapped
  └──────────────────────────────┘                                                          from the LDAP groups)
@@ -224,7 +223,7 @@ rights as an individual (except the system accounts in [System and service accou
 | ArgoCD `/argocd` | Keycloak login page | Keycloak → LDAP | Keycloak token (`groups` claim) | `values/base/argo-cd.yaml` `configs.rbac` |
 | Airflow `/airflow` | Keycloak login page | Keycloak → LDAP | Keycloak (client roles of `airflow` per group) | realm file `groups[].clientRoles.airflow`; permissions by `airflow-keycloak-authz` |
 | Silo `/silo/` | Keycloak login page | Keycloak → LDAP | Keycloak token (`policy` claim from the group attribute) | realm file `groups[].attributes.policy`; policies in `values/base/silo.yaml` |
-| StarRocks SQL `<host>:9030` | DBeaver / mysql / Python (TLS) | StarRocks → LDAP (security integration `ldap`) | Ranger userstore (`ranger-usersync` reads Keycloak, which reads LDAP) | Ranger policies `.charts/ranger/files/policies/*.json` |
+| StarRocks SQL `<host>:9030` | DBeaver (StarRocks connection; TLS) | StarRocks → LDAP (security integration `ldap`) | Ranger userstore (`ranger-usersync` reads Keycloak, which reads LDAP) | Ranger policies `.charts/ranger/files/policies/*.json` |
 | Metabase `/metabase` | Metabase login page | Metabase → LDAP | LDAP groups, mapped to Metabase groups at each login | mapping `GROUPS` in `manifests/metabase/metabase_init.py`; data: Ranger (account `metabase`) |
 | Keycloak account `/auth/realms/<realm>/account` | Keycloak login page | Keycloak → LDAP | | change own password (written to LDAP), 2FA |
 | Ranger UI, StarRocks FE UI, Polaris | not for people: break-glass or API only ([Break-glass logins](#85-break-glass-logins)) | | | |
@@ -899,45 +898,36 @@ catalog roles they need (`polaris-bootstrap.py`).
 
 ### 10.7 SQL clients
 
-DBeaver, mysql and Python log in as the person: **LDAP username and password, over TLS**. StarRocks checks the
-password against LDAP (it travels inside TLS with the `mysql_clear_password` plugin, which clients only allow over
-TLS). The same password as for the browser UIs; change it in the Keycloak account console.
+People query StarRocks with **DBeaver**, logging in with their **LDAP username and password** (the same as for the
+browser UIs; change it in the Keycloak account console). StarRocks checks the password against LDAP.
 
 #### 10.7.1 DBeaver
 
-| Tab | Setting |
+*New connection* → **StarRocks** (not MySQL), then on the *Main* tab:
+
+| Field | Value |
 |---|---|
-| Connection type | **StarRocks** (not MySQL): its tree shows every catalog you may read |
-| Main | Host `<host>`, port `9030`, database empty; *Database Native*, username and password = your LDAP (platform) login |
-| SSL | Use SSL, Require SSL, Verify server certificate; CA certificate = the platform root CA (`bootstrap/ca/*.crt`) |
-| Driver properties | `sslMode` = `VERIFY_IDENTITY` |
+| Host / port | `<host>` / `9030` |
+| Database | empty |
+| Username / password | your LDAP (platform) login |
 
-If the driver says it cannot use `mysql_clear_password`, add the driver properties
-`authenticationPlugins` = `com.mysql.cj.protocol.a.authentication.MysqlClearPasswordPlugin` and
-`defaultAuthenticationPlugin` = `com.mysql.cj.protocol.a.authentication.MysqlClearPasswordPlugin`.
+Nothing else to set. The connection is encrypted on its own: the password is sent with the `mysql_clear_password`
+plugin, which the driver only uses over TLS, and the StarRocks FE offers TLS. Optional, when you connect over a
+network you do not trust: on the *SSL* tab tick *Verify server certificate* and pick the platform root CA
+(`bootstrap/ca/*.crt`), so DBeaver also checks it talks to the platform's FE.
 
-#### 10.7.2 mysql and Python
+#### 10.7.2 Querying the catalogs
 
-- **mysql:** `mysql -h <host> -P 9030 -u <you> -p --ssl-mode=VERIFY_IDENTITY --ssl-ca=<root-ca.crt>
-  --enable-cleartext-plugin`.
-- **Python (mysql-connector-python):** `mysql.connector.connect(host=..., port=9030, user=..., password=...,
-  auth_plugin="mysql_clear_password", ssl_ca=..., ssl_verify_identity=True)`.
+The tree shows every catalog you may read: `default_catalog` (`raw_ldz`), `warehouse` (`stg`, `marts`, `cube`,
+`rpt`) and `raw_olist` (the source Postgres). In the SQL editor use full names (`warehouse.rpt.<table>`,
+`` warehouse.`cube`.<table> ``) or pick the catalog and schema in the editor's toolbar. What you can read depends on
+your group ([Who can read what](#102-who-can-read-what)).
 
-#### 10.7.3 Querying the catalogs
-
-DBeaver's **StarRocks** connection type shows every catalog (`default_catalog`, `warehouse`, `raw_olist`) in one
-tree. Plain MySQL clients (or DBeaver's MySQL type) know databases but not catalogs: they list the databases of the
-session's current catalog only, which with an empty database field is `default_catalog` (`raw_ldz`). There, put
-`<catalog>.<database>` in the database field (`warehouse.rpt`, `raw_olist.public`) to browse that catalog, one
-connection per catalog. In a SQL editor, full names work from any connection (`warehouse.rpt.<table>`,
-`` warehouse.`cube`.<table> ``), as does `set catalog warehouse;`.
-What you can read depends on your group ([Who can read what](#102-who-can-read-what)).
-
-#### 10.7.4 SQL login problems
+#### 10.7.3 SQL login problems
 
 | Problem | Cause |
 |---|---|
-| "connection is insecure" / "Clear password authentication is not supported over insecure channels" / SSL errors | SSL not enabled, or wrong CA file |
+| "Clear password authentication is not supported over insecure channels" / SSL errors | SSL turned off on the *SSL* tab (leave it at the default), or the wrong CA file picked for *Verify server certificate* |
 | `No authentication was successful in the authentication chain : [ldap: ...]` | wrong password, or no such user in LDAP (`scripts/ldap-user.sh list`) |
 | Logged in, but `Access denied; you need ... privilege` | the user's group is not in Ranger yet (`scripts/ldap-user.sh sync`) or the group has no right on it ([Who can read what](#102-who-can-read-what)) |
 | Timeout | not on `<admin-cidr>`, or `<host>` does not resolve to the node |
@@ -1139,7 +1129,6 @@ to re-run), lands the marketing CSVs in `ldz/olist_marketing/*/load_date=<date>/
 |---|---|
 | StarRocks FE crash-loops after a Ranger config change | Parse error in `ranger-starrocks-*.xml` (e.g. `--` inside an XML comment) hides the whole plugin config ("Ranger URL is null"). Check `fe.log` on the FE log volume. |
 | `Access denied; you need ... privilege` in StarRocks | No policy matches: see the Ranger audit log, then the policy files. New group member: wait for `ranger-usersync` or run it now. |
-| SQL client: `authentication_openid_connect_client cannot be loaded` / "connection is insecure" | Token logins need a MySQL OpenID Connect client **and** TLS ([SQL clients](#107-sql-clients)). |
 | `raw_ldz` filter/aggregation on a path column returns nothing | StarRocks 4.1.8 bug with `columns_from_path`; read `load_date` from the file (already done). |
 | Catalog secrets in FE logs | StarRocks 4.1.8 logs all catalog properties in plain text on `ALTER CATALOG` (and on journal replay): starrocks-init never alters catalogs; never do it by hand. Known limitations: `raw_ldz` view SQL (read-only `ldz-reader` key) is logged when views are created; `fe.audit.log` does not mask `iceberg.catalog.oauth2.credential` (once per catalog creation). Check: `scripts/check-fe-log-secrets.sh`. |
 | SQL TLS certificate renewed but clients see the old one | The FE reads its keystore at start: `kubectl -n starrocks delete pod starrocks-fe-0` (yearly). |
@@ -1150,7 +1139,7 @@ to re-run), lands the marketing CSVs in `ldz/olist_marketing/*/load_date=<date>/
 | Symptom | Fix |
 |---|---|
 | A person cannot log in anywhere | `scripts/ldap-user.sh list` (do they exist, which groups); `kubectl -n ldap get pods`; Keycloak console → realm `<realm>` → *User federation* → `ldap` → *Test connection* / *Test authentication*. |
-| Browser login works, SQL login fails | SQL needs TLS and the clear-password plugin ([SQL login problems](#1074-sql-login-problems)); wrong password gives `No authentication was successful ... [ldap: ...]`. |
+| Browser login works, SQL login fails | See [SQL login problems](#1073-sql-login-problems); a wrong password gives `No authentication was successful ... [ldap: ...]`. |
 | Logged in, but no rights (SQL denied, Airflow 403, ArgoCD empty) | The person is in no platform group, or the change has not propagated: `scripts/ldap-user.sh sync` ([How a change reaches each service](#24-how-a-change-reaches-each-service)). |
 | Keycloak sync reports "user with username ... already exists", or `ranger-usersync` fails with HTTP 400 on `/groups/<id>/members` | A local Keycloak user (from before LDAP) has the same name as an LDAP person: Keycloak cannot import the LDAP one and fails the whole group listing. Remove the LDAP copy (`scripts/ldap-user.sh remove <user>`), then use `scripts/ldap-user.sh migrate <user>`. |
 | A user created in the Keycloak console has no email / cannot join a group | Keycloak cannot create users or change groups in lldap. Delete it there; create the person with `scripts/ldap-user.sh`. |
