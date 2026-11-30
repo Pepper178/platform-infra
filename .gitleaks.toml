@@ -1,7 +1,7 @@
 # gitleaks config: default rules + allowlist for vendored upstream charts.
 # Vendored charts are byte-for-byte upstream (enforced by the charts-verify job) and ship
-# example Secrets / placeholder keys in docs and tests. The in-house chart .charts/ranger/
-# is NOT allowlisted. When you add a chart to charts.lock.yaml, add it here too.
+# example Secrets / placeholder keys in docs and tests. The in-house charts (.charts/ranger/, lldap/, metabase/)
+# are NOT allowlisted. When you add a vendored chart to charts.lock.yaml, add it here too.
 title = "platform-infra"
 
 [extend]

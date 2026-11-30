@@ -1,0 +1,50 @@
+{{- if .Values.init.enabled }}
+# metabase-init: first-start setup (break-glass admin), LDAP group mapping, the StarRocks connections. PostSync hook,
+# idempotent.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: metabase-init
+  labels: {{- include "metabase.labels" . | nindent 4 }}
+data:
+  metabase_init.py: |-
+{{ .Files.Get "files/metabase_init.py" | indent 4 }}
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: metabase-init
+  labels: {{- include "metabase.labels" . | nindent 4 }}
+  annotations:
+    argocd.argoproj.io/hook: PostSync
+    argocd.argoproj.io/hook-delete-policy: BeforeHookCreation
+spec:
+  backoffLimit: 3
+  template:
+    metadata:
+      annotations:
+        checksum/script: {{ .Files.Get "files/metabase_init.py" | sha256sum | trunc 16 }}
+    spec:
+      restartPolicy: Never
+      enableServiceLinks: false
+      securityContext: {runAsNonRoot: true, runAsUser: 1000, runAsGroup: 1000}
+      containers:
+        - name: init
+          image: {{ required "init.image is required" .Values.init.image }}
+          command: [python3, /init/metabase_init.py]
+          env:
+            - {name: MB_URL, value: "http://metabase.{{ .Release.Namespace }}.svc.cluster.local:3000"}
+            - {name: STARROCKS_HOST, value: {{ required "init.starrocksHost is required" .Values.init.starrocksHost | quote }}}
+            - {name: LDAP_GROUPS_DN, value: {{ include "metabase.groupsDn" . | quote }}}
+            - {name: GROUP_MAPPING, value: {{ .Values.ldap.groups | toJson | quote }}}
+            - {name: DATABASES, value: {{ .Values.init.databases | toJson | quote }}}
+            - {name: PYTHONDONTWRITEBYTECODE, value: "1"}
+          envFrom:
+            - secretRef: {name: {{ .Values.init.existingSecret }}}
+          volumeMounts:
+            - {name: init, mountPath: /init, readOnly: true}
+          resources: {{- toYaml .Values.init.resources | nindent 12 }}
+      volumes:
+        - name: init
+          configMap: {name: metabase-init}
+{{- end }}

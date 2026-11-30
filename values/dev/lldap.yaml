@@ -1,0 +1,9 @@
+# Dev overrides + image tag for lldap.
+image:
+  tag: v0.6.3-alpine-rootless-d5011b4
+resources:
+  requests: {cpu: 20m, memory: 32Mi}
+  limits: {memory: 256Mi}
+init:
+  resources:
+    requests: {cpu: 20m, memory: 32Mi}

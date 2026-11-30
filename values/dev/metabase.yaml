@@ -1,0 +1,11 @@
+# Dev overrides + image tags for Metabase.
+image:
+  tag: v0.64.9.3-d5011b4
+javaOpts: -Xmx1g
+resources:
+  requests: {cpu: 100m, memory: 1Gi}
+  limits: {memory: 2Gi}
+init:
+  image: ghcr.io/pepper178/python:3.12.16-slim-348f22e
+  resources:
+    requests: {cpu: 20m, memory: 64Mi}

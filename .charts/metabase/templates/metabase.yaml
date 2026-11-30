@@ -1,0 +1,69 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: metabase
+  labels: {{- include "metabase.labels" . | nindent 4 }}
+spec:
+  replicas: 1
+  strategy: {type: Recreate}     # one instance runs the database migrations
+  selector:
+    matchLabels: {app: metabase}
+  template:
+    metadata:
+      labels:
+        app: metabase
+        {{- include "metabase.labels" . | nindent 8 }}
+    spec:
+      enableServiceLinks: false
+      containers:
+        - name: metabase
+          image: {{ include "metabase.image" . }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          env:
+            - {name: MB_SITE_URL, value: {{ required "siteUrl is required" .Values.siteUrl | quote }}}
+            - {name: MB_JETTY_PORT, value: "3000"}
+            - {name: JAVA_OPTS, value: {{ .Values.javaOpts | quote }}}
+            - {name: MB_DB_TYPE, value: postgres}
+            - name: MB_DB_CONNECTION_URI
+              value: "jdbc:postgresql://{{ .Values.db.host }}:{{ .Values.db.port }}/{{ .Values.db.name }}?sslmode={{ .Values.db.sslmode }}"
+            - {name: MB_ANON_TRACKING_ENABLED, value: "false"}
+            - {name: MB_CHECK_FOR_UPDATES, value: "false"}
+            - {name: MB_LOAD_SAMPLE_CONTENT, value: "false"}   # no demo database / examples
+            - {name: MB_LDAP_ENABLED, value: "true"}
+            - {name: MB_LDAP_HOST, value: {{ required "ldap.host is required" .Values.ldap.host | quote }}}
+            - {name: MB_LDAP_PORT, value: {{ .Values.ldap.port | quote }}}
+            - {name: MB_LDAP_SECURITY, value: {{ .Values.ldap.security | quote }}}
+            - {name: MB_LDAP_BIND_DN, value: "uid={{ .Values.ldap.bindUser }},ou=people,{{ .Values.ldap.baseDn }}"}
+            - {name: MB_LDAP_USER_BASE, value: "ou=people,{{ .Values.ldap.baseDn }}"}
+            - {name: MB_LDAP_USER_FILTER, value: {{ include "metabase.userFilter" . | quote }}}
+            - {name: MB_LDAP_ATTRIBUTE_EMAIL, value: mail}
+            - {name: MB_LDAP_ATTRIBUTE_FIRSTNAME, value: givenName}
+            - {name: MB_LDAP_ATTRIBUTE_LASTNAME, value: sn}
+            - {name: MB_LDAP_GROUP_SYNC, value: "true"}
+            - {name: MB_LDAP_GROUP_BASE, value: {{ include "metabase.groupsDn" . | quote }}}
+          envFrom:
+            - secretRef: {name: {{ .Values.existingSecret }}}
+          ports:
+            - {name: http, containerPort: 3000}
+          startupProbe:
+            httpGet: {path: /api/health, port: http}
+            periodSeconds: 10
+            failureThreshold: 60        # first start runs the database migrations (several minutes)
+          readinessProbe:
+            httpGet: {path: /api/health, port: http}
+            periodSeconds: 10
+          livenessProbe:
+            httpGet: {path: /api/health, port: http}
+            periodSeconds: 30
+            failureThreshold: 6
+          resources: {{- toYaml .Values.resources | nindent 12 }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: metabase
+  labels: {{- include "metabase.labels" . | nindent 4 }}
+spec:
+  selector: {app: metabase}
+  ports:
+    - {name: http, port: 3000, targetPort: http}

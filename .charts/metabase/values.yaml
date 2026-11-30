@@ -1,0 +1,39 @@
+# In-house Metabase chart (platform-infra/.charts/metabase). Overridden by values/base|dev/metabase.yaml.
+# Metabase (open-source edition) at https://<host>/metabase (route: manifests/routing/metabase.yaml, strips the
+# prefix). People log in with their LDAP username and password; Metabase groups follow the LDAP groups. Settings
+# given here become MB_* variables: the admin UI shows them read-only, Git is the source of truth.
+image:
+  repository: ghcr.io/pepper178/metabase
+  tag: ""                        # set in values/dev/metabase.yaml
+  pullPolicy: IfNotPresent
+siteUrl: ""                      # https://<host>/metabase/ (public URL, with the path)
+javaOpts: -Xmx1g
+db:                              # Metabase's own database (platform-pg)
+  host: platform-pg-rw.platform-db
+  port: 5432
+  name: metabase
+  sslmode: require
+# Secret (ExternalSecret, manifests/secrets/metabase.yaml): MB_DB_USER, MB_DB_PASS, MB_ENCRYPTION_SECRET_KEY,
+# MB_LDAP_PASSWORD (bind account).
+existingSecret: metabase
+resources: {}
+
+ldap:
+  host: ""                       # lldap.ldap.svc.cluster.local
+  port: 3890
+  security: none                 # none | ssl | starttls
+  baseDn: ""                     # dc=platform,dc=local
+  bindUser: ""                   # uid=<bindUser>,ou=people,<baseDn>
+  # LDAP group -> Metabase group ("Administrators" is Metabase's built-in admin group). Only members of these LDAP
+  # groups may log in; at every login Metabase puts the person into the mapped groups (set by metabase-init).
+  groups: {}
+
+init:                            # PostSync Job metabase-init: setup, group mapping, StarRocks connections
+  enabled: true
+  image: ""                      # python mirror
+  existingSecret: metabase-init  # MB_ADMIN_EMAIL, MB_ADMIN_PASSWORD, STARROCKS_USER, STARROCKS_PASSWORD
+  starrocksHost: ""              # starrocks-fe-service.starrocks.svc.cluster.local
+  # Metabase database name -> StarRocks database (catalog.database). Add one when a new serving layer appears (and
+  # extend the Ranger policy that covers the StarRocks account `metabase`).
+  databases: {}
+  resources: {}

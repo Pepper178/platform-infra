@@ -1,0 +1,49 @@
+{{- if .Values.init.enabled }}
+# ldap-init: the platform groups and the service bind accounts (values `directory`), passwords from Vault.
+# PostSync hook, idempotent; never deletes anything and never touches people.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: ldap-init
+  labels: {{- include "lldap.labels" . | nindent 4 }}
+data:
+  ldap-init.sh: |-
+{{ .Files.Get "files/ldap-init.sh" | indent 4 }}
+  directory.json: |-
+{{ include "lldap.directory" . | indent 4 }}
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: ldap-init
+  labels: {{- include "lldap.labels" . | nindent 4 }}
+  annotations:
+    argocd.argoproj.io/hook: PostSync
+    argocd.argoproj.io/hook-delete-policy: BeforeHookCreation
+spec:
+  backoffLimit: 3
+  template:
+    metadata:
+      annotations:
+        checksum/init: {{ print (.Files.Get "files/ldap-init.sh") (include "lldap.directory" .) | sha256sum | trunc 16 }}
+    spec:
+      restartPolicy: Never
+      enableServiceLinks: false
+      securityContext: {runAsNonRoot: true, runAsUser: 1000, runAsGroup: 1000}
+      containers:
+        - name: init
+          image: {{ include "lldap.image" . }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          command: [/bin/bash, /init/ldap-init.sh]
+          env:
+            - {name: LLDAP_URL, value: "http://lldap.{{ .Release.Namespace }}.svc.cluster.local:17170"}
+            - {name: DIRECTORY, value: /init/directory.json}
+          envFrom:
+            - secretRef: {name: {{ .Values.init.existingSecret }}}
+          volumeMounts:
+            - {name: init, mountPath: /init, readOnly: true}
+          resources: {{- toYaml .Values.init.resources | nindent 12 }}
+      volumes:
+        - name: init
+          configMap: {name: ldap-init}
+{{- end }}
