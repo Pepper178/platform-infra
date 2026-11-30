@@ -277,9 +277,11 @@ scripts/ldap-user.sh sync                   # push group changes to Keycloak and
   (`scripts/vault-secret.sh get ldap/admin`). It has no route on `<host>` (it only works at the root path).
 - **Never in the Keycloak console:** do not create users or change group membership there. lldap does not accept
   those writes from Keycloak (the user ends up half-created). Keycloak only shows them, and resets passwords.
-- **Moving a person who exists as a local Keycloak user** (created before the LDAP directory): create them in LDAP
-  with the same user name, delete the old user in the Keycloak console (realm `<realm>` → Users), then
-  `scripts/ldap-user.sh sync`. The same name cannot exist twice.
+- **Moving a person who exists as a local Keycloak user** (created before the LDAP directory):
+  `scripts/ldap-user.sh migrate <user>`. It copies name, email and platform groups into LDAP, asks for the new
+  password, deletes the local Keycloak user and syncs, in one go. Never create the LDAP copy by hand and leave the
+  local user in place: while both exist, Keycloak cannot list the members of that person's groups (duplicate user
+  name), which makes `ranger-usersync` fail for everyone. 2FA set up on the old local user has to be set up again.
 
 ### 2.6 Adding a group
 
@@ -1145,7 +1147,7 @@ to re-run), lands the marketing CSVs in `ldz/olist_marketing/*/load_date=<date>/
 | A person cannot log in anywhere | `scripts/ldap-user.sh list` (do they exist, which groups); `kubectl -n ldap get pods`; Keycloak console → realm `<realm>` → *User federation* → `ldap` → *Test connection* / *Test authentication*. |
 | Browser login works, SQL login fails | SQL needs TLS and the clear-password plugin ([SQL login problems](#1074-sql-login-problems)); wrong password gives `No authentication was successful ... [ldap: ...]`. |
 | Logged in, but no rights (SQL denied, Airflow 403, ArgoCD empty) | The person is in no platform group, or the change has not propagated: `scripts/ldap-user.sh sync` ([How a change reaches each service](#24-how-a-change-reaches-each-service)). |
-| Keycloak sync reports "user with username ... already exists" | A local Keycloak user (from before LDAP) has the same name: delete it in the console, then `scripts/ldap-user.sh sync`. |
+| Keycloak sync reports "user with username ... already exists", or `ranger-usersync` fails with HTTP 400 on `/groups/<id>/members` | A local Keycloak user (from before LDAP) has the same name as an LDAP person: Keycloak cannot import the LDAP one and fails the whole group listing. Remove the LDAP copy (`scripts/ldap-user.sh remove <user>`), then use `scripts/ldap-user.sh migrate <user>`. |
 | A user created in the Keycloak console has no email / cannot join a group | Keycloak cannot create users or change groups in lldap. Delete it there; create the person with `scripts/ldap-user.sh`. |
 | Metabase says the login is invalid for a valid person | Metabase only admits members of the platform groups (`MB_LDAP_USER_FILTER`): `scripts/ldap-user.sh join <user> <group>`. |
 | `ldap-init` fails: "lldap not reachable or admin password wrong" | After rotating `ldap/admin`, lldap needs a restart to apply it: `kubectl -n ldap rollout restart deploy/lldap`, then re-sync `manifests-ldap`. |
