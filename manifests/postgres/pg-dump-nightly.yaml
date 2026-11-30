@@ -62,10 +62,15 @@ spec:
               args:
                 - |
                   export MC_HOST_silo="http://${AWS_ACCESS_KEY_ID}:${AWS_SECRET_ACCESS_KEY}@silo.storage:9000"
+                  set -o pipefail
                   mc=/tools/mc; d=$(date -u +%F)
+                  # retry for up to 10 min: a run caught up after a stop/reboot starts while Postgres and Silo
+                  # are still starting ("IAM sub-system not initialized yet")
+                  retry() { for i in $(seq 1 30); do "$@" && return 0; echo "retry $i/30 in 20 s: $1"; sleep 20; done; return 1; }
+                  dump() { pg_dump -d "$1" --no-owner | gzip -9 > "/work/$1.sql.gz"; }
                   for db in $DATABASES; do
-                    pg_dump -d "$db" --no-owner | gzip -9 > "/work/$db.sql.gz"
-                    $mc cp --quiet "/work/$db.sql.gz" "silo/$BUCKET/postgres/$db/$d.sql.gz"
+                    retry dump "$db"
+                    retry $mc cp --quiet "/work/$db.sql.gz" "silo/$BUCKET/postgres/$db/$d.sql.gz"
                     rm -f "/work/$db.sql.gz"
                     echo "backed up $db -> s3://$BUCKET/postgres/$db/$d.sql.gz"
                   done

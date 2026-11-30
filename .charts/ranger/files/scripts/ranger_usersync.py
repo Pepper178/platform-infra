@@ -5,6 +5,8 @@ Never deletes a Ranger user or group: people who leave Keycloak (or are disabled
 which removes every group-based grant. Ranger's built-in accounts and the native StarRocks users are skipped.
 """
 import json
+import time
+import urllib.error
 import urllib.parse
 import urllib.request
 
@@ -16,11 +18,20 @@ RESERVED = {"admin", "rangerusersync", "rangertagsync", "keyadmin", "root", "dbt
 SOURCE = json.dumps({"sync_source": "keycloak"})
 
 
-def kc_token():
+def kc_token(tries=60):
+    """Service-account token; retries for up to ~10 min (Keycloak/Traefik still starting after a stop or reboot)."""
     body = urllib.parse.urlencode({"grant_type": "client_credentials", "client_id": env("KC_CLIENT_ID"),
                                    "client_secret": env("KC_CLIENT_SECRET")}).encode()
-    with urllib.request.urlopen(f"{KC}/realms/{REALM}/protocol/openid-connect/token", body, timeout=30) as resp:
-        return json.load(resp)["access_token"]
+    for i in range(tries):
+        try:
+            with urllib.request.urlopen(f"{KC}/realms/{REALM}/protocol/openid-connect/token", body, timeout=30) as r:
+                return json.load(r)["access_token"]
+        except (urllib.error.URLError, OSError) as e:
+            if isinstance(e, urllib.error.HTTPError) and e.code in (400, 401, 403):
+                raise  # wrong client or secret: retrying does not help
+            log(f"waiting for Keycloak ({i + 1}/{tries}):", str(e)[:120])
+            time.sleep(10)
+    raise SystemExit("Keycloak not reachable")
 
 
 def kc_get(token, path, **params):
@@ -49,7 +60,7 @@ for name in sorted(RESERVED & set(kc_users)):
         m.discard(name)
 
 r = Ranger(env("RANGER_URL"), "rangerusersync", env("RANGER_USERSYNC_PASSWORD"))
-r.wait(tries=24)
+r.wait(tries=120)
 
 new_groups = [{"name": g, "description": f"Keycloak group {g}", "groupSource": 1, "otherAttributes": SOURCE}
               for g in kc_groups if not r.get_group(g)]

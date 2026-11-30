@@ -54,13 +54,17 @@ spec:
               command: [/bin/sh, -ceu]
               args:
                 - |
-                  VAULT_TOKEN="$(vault write -field=token auth/kubernetes/login role=vault-snapshot jwt=@/var/run/vault/token)"
+                  # retry for up to 10 min: a run caught up after a stop/reboot starts while Vault is sealed or
+                  # Silo is still starting ("IAM sub-system not initialized yet")
+                  retry() { for i in $(seq 1 30); do "$@" && return 0; echo "retry $i/30 in 20 s: $1"; sleep 20; done; return 1; }
+                  login() { VAULT_TOKEN="$(vault write -field=token auth/kubernetes/login role=vault-snapshot jwt=@/var/run/vault/token)"; }
+                  retry login
                   export VAULT_TOKEN
                   d="$(date -u +%F)"
-                  vault operator raft snapshot save /work/vault.snap
+                  retry vault operator raft snapshot save /work/vault.snap
                   vault token revoke -self >/dev/null
                   export MC_HOST_silo="http://${AWS_ACCESS_KEY_ID}:${AWS_SECRET_ACCESS_KEY}@silo.storage:9000"
-                  /tools/mc cp --quiet /work/vault.snap "silo/backups/vault/$d.snap" >/dev/null
+                  retry /tools/mc cp --quiet /work/vault.snap "silo/backups/vault/$d.snap" >/dev/null
                   echo "vault snapshot $(wc -c < /work/vault.snap) bytes -> s3://backups/vault/$d.snap"
                   rm -f /work/vault.snap
               volumeMounts:

@@ -276,8 +276,10 @@ old secrets instead, follow [Restore Vault](#106-restore-vault).
 | Switch the machine off | `make -C bootstrap stop`, then `sudo poweroff` | A plain power-off also works; Postgres then recovers like after a power cut. |
 | After the machine booted | `make -C bootstrap start` (or just `make -C bootstrap vault-unseal`) | k3s starts by itself at boot; Vault is sealed until you unseal it. `vault-unseal` also lifts the cordon left by `make stop`. |
 
-While the platform is stopped nothing runs: the 02:00 UTC jobs (dbt, Postgres dumps, Vault snapshot) of that night
-are skipped, not caught up later. A task running at `make stop` is cut off and fails.
+While the platform is stopped nothing runs. At the next start the latest missed nightly runs are caught up once:
+Kubernetes starts each CronJob it missed (Postgres dumps, Vault snapshot, `ranger-usersync`) and Airflow starts the
+latest missed `dbt_olist` run. They start during the cold start, so they retry their connections for up to 10 minutes.
+Older missed nights are not repeated. A task running at `make stop` is cut off and fails.
 
 <sub>[↑ Contents](#contents)</sub>
 
@@ -877,6 +879,7 @@ to re-run), lands the marketing CSVs in `ldz/olist_marketing/*/load_date=<date>/
 | Symptom | Fix |
 |---|---|
 | Everything with secrets broken after a reboot | `make -C bootstrap vault-unseal` |
+| `make start` ends with `manifests-postgres` / `manifests-vault` / `root` Degraded | A nightly backup caught up at start failed (ArgoCD marks an app Degraded while its CronJob's last run failed). Read the log (`kubectl -n platform-db logs job/<job>`), run it again: `kubectl -n platform-db create job --from=cronjob/pg-dump-nightly pgdump-now` (Vault: `-n vault ... cronjob/vault-snapshot-nightly`), then delete the failed Job. |
 | Every pod `Pending`, node `SchedulingDisabled` | The node is still cordoned from `make stop`: `make -C bootstrap start` (or `vault-unseal`) lifts it; by hand `kubectl uncordon <node>`. |
 | Vault image changed but pod didn't restart | The chart uses `OnDelete`: `kubectl -n vault delete pod vault-0`, then `make vault-unseal`. |
 | `make vault-init` refuses: "not initialised but .vault-keys.json exists" | The file belongs to an old Vault: move it aside (keep it until you're sure), re-run. |
