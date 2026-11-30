@@ -14,10 +14,11 @@
 # Changes reach Keycloak (and through it ArgoCD, Airflow, Silo) within 15 minutes, StarRocks/Ranger within 30, and
 # Metabase at the person's next login; `sync` applies them now. Passwords go over stdin only, never in argv or
 # output. lldap's own accounts (admin, svc-*) and groups (lldap_*) are refused: they are managed by ldap-init.
+# LDAP_NS=<namespace> points it at another lldap (default: ldap).
 set -euo pipefail
 export KUBECONFIG="${KUBECONFIG:-/etc/rancher/k3s/k3s.yaml}"
 die() { echo "ldap-user: $*" >&2; exit 1; }
-usage() { sed -n '2,16p' "$0" | sed 's/^# \{0,1\}//'; exit 1; }
+usage() { sed -n '2,17p' "$0" | sed 's/^# \{0,1\}//'; exit 1; }
 
 # Runs inside the lldap pod (bash, curl, jq, lldap_set_password; admin password in its environment).
 # $1 = command, $2.. = arguments; a password, when needed, is the first line of stdin.
@@ -76,7 +77,7 @@ set -euo pipefail
 kc=/opt/keycloak/bin/kcadm.sh; cfg=$(mktemp); trap 'rm -f "$cfg"' EXIT
 # kcadm does not read a password from a pipe; the value comes from this container's own environment
 $kc config credentials --config "$cfg" --server http://localhost:8080/auth --realm master \
-  --user "$KC_BOOTSTRAP_ADMIN_USERNAME" --password "$KC_BOOTSTRAP_ADMIN_PASSWORD" >/dev/null
+  --user "$KC_BOOTSTRAP_ADMIN_USERNAME" --password "$KC_BOOTSTRAP_ADMIN_PASSWORD" >/dev/null 2>&1
 realm=$($kc get realms --config "$cfg" --fields realm --format csv --noquotes | grep -v '^master$' | head -1)
 id=$($kc get components --config "$cfg" -r "$realm" -q type=org.keycloak.storage.UserStorageProvider -q name=ldap --fields id --format csv --noquotes)
 $kc create "user-storage/$id/sync?action=triggerFullSync" --config "$cfg" -r "$realm" -o | grep -o '"status" *: *"[^"]*"' | sed "s/^/keycloak ($realm): /"

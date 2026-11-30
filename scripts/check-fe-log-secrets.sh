@@ -10,7 +10,7 @@ set -euo pipefail
 export KUBECONFIG="${KUBECONFIG:-/etc/rancher/k3s/k3s.yaml}"
 NS=starrocks POD="${FE_POD:-starrocks-fe-0}"
 {
-  for n in RAW_READER_PASSWORD SILO_SECRET_KEY POLARIS_CLIENT_SECRET DBT_PASSWORD LDZ_SECRET_KEY; do
+  for n in RAW_READER_PASSWORD SILO_SECRET_KEY POLARIS_CLIENT_SECRET DBT_PASSWORD LDZ_SECRET_KEY METABASE_PASSWORD LDAP_BIND_PASSWORD; do
     printf '%s %s\n' "$n" "$(kubectl -n "$NS" get secret starrocks-init -o jsonpath="{.data.$n}" | base64 -d)"
   done
   printf 'ROOT_PASSWORD %s\n' "$(kubectl -n "$NS" get secret starrocks-root -o jsonpath='{.data.password}' | base64 -d)"
