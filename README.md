@@ -924,9 +924,20 @@ If the driver says it cannot use `mysql_clear_password`, add the driver properti
 
 #### 10.7.3 Querying the catalogs
 
-DBeaver's tree shows StarRocks' default catalog only (`raw_ldz`); use full names for the others
-(`warehouse.rpt.<table>`, `` warehouse.`cube`.<table> ``) or `set catalog warehouse;`. What you can read depends on
-your group ([Who can read what](#102-who-can-read-what)).
+StarRocks speaks the MySQL protocol, which knows databases but not catalogs: a client lists the databases of the
+session's current catalog only. With the database field empty, that is `default_catalog` (`raw_ldz`). To browse another
+catalog, make one DBeaver connection per catalog (right-click the connection, *Create* > *Copy*) with
+`<catalog>.<database>` in the database field:
+
+| Connection | Database field | The tree shows |
+|---|---|---|
+| default | empty | `raw_ldz` |
+| warehouse | `warehouse.rpt` | `stg`, `marts`, `cube`, `rpt` (as far as your group may read them) |
+| raw_olist | `raw_olist.public` | the source Postgres schemas (data engineers and admins only) |
+
+Tick *Show all databases* on the *Main* tab, or the tree shows the named database only. In a SQL editor, full names
+work from any connection (`warehouse.rpt.<table>`, `` warehouse.`cube`.<table> ``), as does `set catalog warehouse;`.
+What you can read depends on your group ([Who can read what](#102-who-can-read-what)).
 
 #### 10.7.4 SQL login problems
 
