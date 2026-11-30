@@ -1,0 +1,63 @@
+# LDAP directory (lldap): the one place where people, their passwords and their groups live. Keycloak reads it
+# (user federation in manifests/keycloak/realm-*.yaml) for every UI login; StarRocks (SQL) and Metabase check
+# passwords against it directly. Data in Postgres (database lldap). No web route: lldap's UI only works at the
+# root path, so admins use scripts/ldap-user.sh or `kubectl -n ldap port-forward svc/lldap 17170`.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: lldap
+  namespace: ldap
+spec:
+  replicas: 1
+  strategy: {type: Recreate}
+  selector:
+    matchLabels: {app: lldap}
+  template:
+    metadata:
+      labels: {app: lldap}
+    spec:
+      enableServiceLinks: false       # Service "lldap" would inject LLDAP_* variables that lldap reads as config
+      securityContext: {runAsNonRoot: true, runAsUser: 1000, runAsGroup: 1000, fsGroup: 1000}
+      containers:
+        - name: lldap
+          image: ghcr.io/pepper178/lldap:v0.6.3-alpine-rootless-d5011b4
+          env:
+            - {name: LLDAP_LDAP_BASE_DN, value: "dc=platform,dc=local"}
+            - {name: LLDAP_LDAP_USER_EMAIL, value: "admin@ldap.invalid"}   # lldap needs unique emails
+            - {name: LLDAP_FORCE_LDAP_USER_PASS_RESET, value: "always"}    # admin password = Vault ldap/admin
+            - {name: LLDAP_HTTP_URL, value: "http://localhost:17170"}      # reached through port-forward only
+          envFrom:
+            - secretRef: {name: lldap}   # LLDAP_JWT_SECRET, LLDAP_KEY_SEED, LLDAP_LDAP_USER_PASS, LLDAP_DATABASE_URL
+          ports:
+            - {name: ldap, containerPort: 3890}
+            - {name: http, containerPort: 17170}
+          startupProbe:
+            exec: {command: [/app/lldap, healthcheck]}
+            periodSeconds: 5
+            failureThreshold: 60
+          livenessProbe:
+            exec: {command: [/app/lldap, healthcheck]}
+            periodSeconds: 30
+            failureThreshold: 4
+          readinessProbe:
+            tcpSocket: {port: ldap}
+            periodSeconds: 10
+          volumeMounts:
+            - {name: data, mountPath: /data}
+          resources:
+            requests: {cpu: 20m, memory: 32Mi}
+            limits: {memory: 256Mi}
+      volumes:
+        - name: data
+          emptyDir: {}    # nothing persistent here: data in Postgres, key derived from LLDAP_KEY_SEED
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: lldap
+  namespace: ldap
+spec:
+  selector: {app: lldap}
+  ports:
+    - {name: ldap, port: 3890, targetPort: ldap}
+    - {name: http, port: 17170, targetPort: http}

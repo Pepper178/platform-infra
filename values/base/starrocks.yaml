@@ -68,10 +68,12 @@ starrocks:
       # Authorization by Apache Ranger (service starrocks_dev, policies in platform-infra .charts/ranger/files/policies).
       # External catalogs opt in with "catalog.access.control" = "ranger" (starrocks-init).
       access_control = ranger
-      # Logins: native users (root, dbt) first, then Keycloak (realm pepper). keycloak_jwt = a Keycloak token as
-      # credential (MySQL OpenID Connect clients), keycloak = OAuth2 authorization code. Both created by starrocks-init.
-      authentication_chain = native,keycloak_jwt,keycloak
-      # MySQL protocol TLS (optional for clients; required by token logins). Keystore: fe-tls-cert.yaml.
+      # Logins: native users (root, dbt, metabase) first, then people with their LDAP password (security
+      # integration ldap, created by starrocks-init; lldap in namespace ldap). Only one person-login method can be in
+      # the chain: StarRocks asks every client for the method of the first integration.
+      authentication_chain = native,ldap
+      # MySQL protocol TLS. People's logins send the LDAP password in clear text inside TLS (mysql_clear_password),
+      # so clients must enable SSL. Keystore: fe-tls-cert.yaml.
       ssl_keystore_location = /tls/keystore.p12
       ssl_keystore_password = changeit
       ssl_key_password = changeit

@@ -73,7 +73,7 @@ printf '%s\n' \
 log "kv-v2 at platform/, kubernetes auth configured"
 
 # ---------------------------------------------------------------- 3. generated secrets
-for db in airflow polaris ranger keycloak raw_reader; do
+for db in airflow polaris ranger keycloak raw_reader lldap metabase; do
   U="$db" P="$(pw)" j username=U password=P | kv_put_new "db/$db"
 done
 
@@ -86,6 +86,7 @@ I=root S="$(pw 40)" j client_id=I client_secret=S | kv_put_new polaris/root
 
 P="$(pw)" j password=P | kv_put_new starrocks/root
 U=dbt P="$(pw)" j username=U password=P | kv_put_new starrocks/dbt
+U=metabase P="$(pw)" j username=U password=P | kv_put_new starrocks/metabase   # Metabase -> StarRocks (read cube, rpt)
 
 F="$(fernet)" A="$(pw 48)" J="$(pw 48)" j fernet_key=F api_secret_key=A jwt_secret=J | kv_put_new airflow/core
 
@@ -94,10 +95,22 @@ A="$(pw 24)1a" U="$(pw 24)1a" T="$(pw 24)1a" K="$(pw 24)1a" \
 U=starrocks-plugin P="$(pw 24)1a" j username=U password=P | kv_put_new ranger/plugins
 
 U=admin P="$(pw)" j username=U password=P | kv_put_new keycloak/admin
-for c in argocd airflow polaris ranger starrocks silo vault; do
+for c in argocd airflow polaris ranger silo vault; do
   I="$c" S="$(pw 40)" j client_id=I client_secret=S | kv_put_new "keycloak/clients/$c"
 done
 I=ranger-usersync S="$(pw 40)" j client_id=I client_secret=S | kv_put_new keycloak/usersync
+
+# LDAP directory (lldap): its admin (break-glass, read by lldap at its first start), the JWT secret and key seed
+# of its web UI/API, and one bind account per consumer (ldap-init creates them in lldap with these passwords).
+U=admin P="$(pw)" J="$(pw 48)" K="$(pw 48)" j username=U password=P jwt_secret=J key_seed=K | kv_put_new ldap/admin
+for c in keycloak starrocks metabase; do
+  U="svc-$c" P="$(pw)" j username=U password=P | kv_put_new "ldap/svc-$c"
+done
+
+# Metabase: break-glass local admin (created by metabase-init at the first start) and the key that encrypts the
+# database connection details Metabase stores.
+E=metabase-admin@platform.invalid P="$(pw)" j email=E password=P | kv_put_new metabase/admin
+K="$(pw 48)" j encryption_key=K | kv_put_new metabase/core
 
 # ---------------------------------------------------------------- 4. root CA
 if kv_exists pki/root-ca; then log "keep    platform/pki/root-ca"; else
@@ -141,13 +154,15 @@ declare -A SHARED=(
   [platform-db]="db/* silo/pg-backup"  # silo/pg-backup: pg-dump-nightly writes to s3://backups
   [airflow]="db/airflow starrocks/dbt silo/airflow keycloak/clients/airflow"
   [polaris]="db/polaris silo/polaris keycloak/clients/polaris"
-  [starrocks]="polaris/starrocks silo/starrocks silo/ldz-reader db/raw_reader ranger/plugins keycloak/clients/starrocks"
+  [starrocks]="polaris/starrocks silo/starrocks silo/ldz-reader db/raw_reader ranger/plugins ldap/svc-starrocks"
   [ranger]="db/ranger keycloak/clients/ranger keycloak/usersync"
-  [keycloak]="db/keycloak"
+  [keycloak]="db/keycloak ldap/svc-keycloak"
   [storage]="silo/* keycloak/clients/silo"
   [vault]="silo/vault-backup"          # vault-snapshot-nightly uploads to s3://backups/vault
   [argocd]="keycloak/clients/argocd"
   [cert-manager]="pki/root-ca"
+  [ldap]="db/lldap"                     # plus ldap/* (own area): admin and the bind accounts it creates
+  [metabase]="db/metabase starrocks/metabase ldap/svc-metabase"
 )
 for ns in "${!SHARED[@]}"; do
   {

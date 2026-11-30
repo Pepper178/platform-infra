@@ -14,6 +14,8 @@ svc_namespace() {
     starrocks) echo starrocks ;;
     airflow) echo airflow ;;
     ranger) echo ranger ;;
+    lldap|ldap) echo ldap ;;
+    metabase) echo metabase ;;
     *) echo "unknown service: $1" >&2; return 1 ;;
   esac
 }

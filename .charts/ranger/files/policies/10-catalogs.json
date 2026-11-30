@@ -75,7 +75,7 @@
  },
  {
   "name": "catalog warehouse: usage",
-  "description": "Iceberg catalog: dbt may also create databases (Polaris namespaces).",
+  "description": "Iceberg catalog: dbt may also create databases (Polaris namespaces); native user metabase (Metabase) like analysts.",
   "isEnabled": true,
   "isAuditEnabled": true,
   "resources": {
@@ -112,7 +112,9 @@
       "isAllowed": true
      }
     ],
-    "users": [],
+    "users": [
+     "metabase"
+    ],
     "groups": [
      "data-engineers",
      "analysts"

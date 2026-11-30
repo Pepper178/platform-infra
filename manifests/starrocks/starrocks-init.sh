@@ -49,10 +49,13 @@ CREATE STORAGE VOLUME IF NOT EXISTS def_volume
 SET def_volume AS DEFAULT STORAGE VOLUME;
 
 -- Authorization is Apache Ranger (fe.conf access_control = ranger; service starrocks_dev, policies from
--- platform-infra .charts/ranger/files/policies). Native users only authenticate: root, dbt.
+-- platform-infra .charts/ranger/files/policies). Native users only authenticate: root, dbt, metabase.
 CREATE USER IF NOT EXISTS 'dbt'@'%' IDENTIFIED BY '${DBT_PASSWORD}';
 ALTER USER 'dbt'@'%' IDENTIFIED BY '${DBT_PASSWORD}';
 SET DEFAULT ROLE NONE TO 'dbt'@'%';
+CREATE USER IF NOT EXISTS 'metabase'@'%' IDENTIFIED BY '${METABASE_PASSWORD}';
+ALTER USER 'metabase'@'%' IDENTIFIED BY '${METABASE_PASSWORD}';
+SET DEFAULT ROLE NONE TO 'metabase'@'%';
 DROP ROLE IF EXISTS dbt_rw;       -- native roles from before Ranger (task 08..11)
 DROP ROLE IF EXISTS analyst_ro;
 
@@ -113,21 +116,40 @@ CREATE EXTERNAL CATALOG raw_olist
 SQL
 )"
 
-# 6. Keycloak logins (fe.conf authentication_chain = native,keycloak_jwt,keycloak). Users log in with their
-#    Keycloak username; Ranger decides what they may do (groups from ranger-usersync). root and dbt stay native.
-KC_ISSUER="https://data-dev.pepper.io/auth/realms/pepper"; KC_OIDC="$KC_ISSUER/protocol/openid-connect"
-integration() { # <name> <properties...>: CREATE, or ALTER ... SET when it exists (type cannot change)
-  local name="$1" props="$2" ddl
-  if sql -e 'SHOW SECURITY INTEGRATIONS' | awk '{print $1}' | grep -qx "$name"; then
-    ddl="ALTER SECURITY INTEGRATION $name SET ($(sed 's/"type" = "[^"]*", *//' <<<"$props"));"
-  else
-    ddl="CREATE SECURITY INTEGRATION $name PROPERTIES ($props);"
+# 6. People log in with their LDAP username and password (fe.conf authentication_chain = native,ldap; clients
+#    must use TLS and the mysql_clear_password plugin). Ranger decides what they may do: their groups come from
+#    Keycloak, which reads them from LDAP (ranger-usersync). root, dbt, metabase stay native.
+#    One method per chain: StarRocks asks every client for the method of the first integration in the chain, so
+#    password (LDAP) and token (Keycloak JWT) logins cannot both work; the token integrations of task 12 are gone.
+#    The integration is recreated, never altered, when its settings or the bind password change (fingerprint in
+#    the comment), like the catalogs above.
+sql -e 'ADMIN SET FRONTEND CONFIG ("authentication_chain" = "native,ldap")'   # now; fe.conf keeps it on restart
+for old in keycloak_jwt keycloak; do
+  if sql -e 'SHOW SECURITY INTEGRATIONS' | awk '{print $1}' | grep -qx "$old"; then
+    sql -e "DROP SECURITY INTEGRATION $old"; log "security integration $old: dropped (replaced by ldap)"
   fi
-  printf '%s\n' "$ddl" | sql
-}
-integration keycloak_jwt "\"type\" = \"authentication_jwt\", \"jwks_url\" = \"$KC_OIDC/certs\", \"principal_field\" = \"preferred_username\", \"required_issuer\" = \"$KC_ISSUER\", \"required_audience\" = \"starrocks\", \"comment\" = \"Keycloak realm pepper: token as credential (MySQL OpenID Connect clients)\""
-integration keycloak "\"type\" = \"authentication_oauth2\", \"auth_server_url\" = \"$KC_OIDC/auth\", \"token_server_url\" = \"$KC_OIDC/token\", \"client_id\" = \"starrocks\", \"client_secret\" = \"$KC_CLIENT_SECRET\", \"redirect_url\" = \"https://data-dev.pepper.io/starrocks/api/oauth2\", \"jwks_url\" = \"$KC_OIDC/certs\", \"principal_field\" = \"preferred_username\", \"required_issuer\" = \"$KC_ISSUER\", \"required_audience\" = \"starrocks\", \"comment\" = \"Keycloak realm pepper: OAuth2 authorization code\""
-log "security integrations keycloak_jwt, keycloak: OK"
+done
+LDAP_BASE="dc=platform,dc=local"
+fp="$(fpr v1 "$LDAP_BIND_PASSWORD" "$LDAP_BASE")"
+comment="$(sql -e 'SHOW SECURITY INTEGRATIONS' | awk -F'\t' '$1=="ldap" {print $3}')"
+if [[ "$comment" == *"[cfg $fp]"* ]]; then
+  log "security integration ldap: up to date"
+else
+  [[ -n "$comment" ]] && { sql -e 'DROP SECURITY INTEGRATION ldap'; log "security integration ldap: bind password or settings changed, recreating"; }
+  sql <<SQL
+CREATE SECURITY INTEGRATION ldap PROPERTIES (
+  "type" = "authentication_ldap_simple",
+  "authentication_ldap_simple_server_host" = "lldap.ldap.svc.cluster.local",
+  "authentication_ldap_simple_server_port" = "3890",
+  "authentication_ldap_simple_bind_base_dn" = "ou=people,${LDAP_BASE}",
+  "authentication_ldap_simple_user_search_attr" = "uid",
+  "authentication_ldap_simple_bind_root_dn" = "uid=svc-starrocks,ou=people,${LDAP_BASE}",
+  "authentication_ldap_simple_bind_root_pwd" = "${LDAP_BIND_PASSWORD}",
+  "comment" = "LDAP password login (lldap, namespace ldap) [cfg ${fp}]"
+);
+SQL
+  log "security integration ldap: created"
+fi
 
 # 7. raw_ldz views over the landing zone. StarRocks validates a FILES() view against the files, so the views
 #    can only be created once data has landed (make seed-samples re-syncs this Job after each load).

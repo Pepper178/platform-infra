@@ -1,0 +1,72 @@
+# Metabase (open-source edition) at https://<host>/metabase. People log in with their LDAP username and password
+# (the same account as for Keycloak); Metabase groups follow the LDAP groups (mapping set by metabase-init).
+# Settings given here as MB_* variables are fixed: the admin UI shows them read-only, Git is the source of truth.
+# Data: the StarRocks account `metabase` (read warehouse.cube and warehouse.rpt only; Ranger policies).
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: metabase
+  namespace: metabase
+spec:
+  replicas: 1
+  strategy: {type: Recreate}     # one instance runs the database migrations
+  selector:
+    matchLabels: {app: metabase}
+  template:
+    metadata:
+      labels: {app: metabase}
+    spec:
+      enableServiceLinks: false
+      containers:
+        - name: metabase
+          image: ghcr.io/pepper178/metabase:v0.64.9.3-d5011b4
+          env:
+            - {name: MB_SITE_URL, value: "https://data-dev.pepper.io/metabase/"}   # Traefik strips /metabase
+            - {name: MB_JETTY_PORT, value: "3000"}
+            - {name: JAVA_OPTS, value: "-Xmx1g"}
+            - {name: MB_DB_TYPE, value: postgres}
+            - {name: MB_DB_CONNECTION_URI, value: "jdbc:postgresql://platform-pg-rw.platform-db:5432/metabase?sslmode=require"}
+            - {name: MB_ANON_TRACKING_ENABLED, value: "false"}
+            - {name: MB_CHECK_FOR_UPDATES, value: "false"}
+            # LDAP login (lldap, namespace ldap). Only members of a platform group may log in.
+            - {name: MB_LDAP_ENABLED, value: "true"}
+            - {name: MB_LDAP_HOST, value: lldap.ldap.svc.cluster.local}
+            - {name: MB_LDAP_PORT, value: "3890"}
+            - {name: MB_LDAP_SECURITY, value: none}       # cluster network only (NetworkPolicy ldap-ingress)
+            - {name: MB_LDAP_BIND_DN, value: "uid=svc-metabase,ou=people,dc=platform,dc=local"}
+            - {name: MB_LDAP_USER_BASE, value: "ou=people,dc=platform,dc=local"}
+            - name: MB_LDAP_USER_FILTER
+              value: "(&(objectClass=person)(uid={login})(|(memberOf=cn=platform-admins,ou=groups,dc=platform,dc=local)(memberOf=cn=data-engineers,ou=groups,dc=platform,dc=local)(memberOf=cn=analysts,ou=groups,dc=platform,dc=local)))"
+            - {name: MB_LDAP_ATTRIBUTE_EMAIL, value: mail}
+            - {name: MB_LDAP_ATTRIBUTE_FIRSTNAME, value: givenName}
+            - {name: MB_LDAP_ATTRIBUTE_LASTNAME, value: sn}
+            - {name: MB_LDAP_GROUP_SYNC, value: "true"}
+            - {name: MB_LDAP_GROUP_BASE, value: "ou=groups,dc=platform,dc=local"}
+          envFrom:
+            - secretRef: {name: metabase}   # MB_DB_USER, MB_DB_PASS, MB_ENCRYPTION_SECRET_KEY, MB_LDAP_PASSWORD
+          ports:
+            - {name: http, containerPort: 3000}
+          startupProbe:
+            httpGet: {path: /api/health, port: http}
+            periodSeconds: 10
+            failureThreshold: 60        # first start runs the database migrations (several minutes)
+          readinessProbe:
+            httpGet: {path: /api/health, port: http}
+            periodSeconds: 10
+          livenessProbe:
+            httpGet: {path: /api/health, port: http}
+            periodSeconds: 30
+            failureThreshold: 6
+          resources:
+            requests: {cpu: 100m, memory: 1Gi}
+            limits: {memory: 2Gi}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: metabase
+  namespace: metabase
+spec:
+  selector: {app: metabase}
+  ports:
+    - {name: http, port: 3000, targetPort: http}

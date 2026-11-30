@@ -52,7 +52,7 @@ spec:
                 - {name: PGSSLMODE, value: require}
                 - {name: PGUSER, valueFrom: {secretKeyRef: {name: platform-pg-superuser, key: username}}}
                 - {name: PGPASSWORD, valueFrom: {secretKeyRef: {name: platform-pg-superuser, key: password}}}
-                - {name: DATABASES, value: "airflow polaris ranger keycloak sample_olist"}
+                - {name: DATABASES, value: "airflow polaris ranger keycloak lldap metabase sample_olist"}
                 - {name: BUCKET, value: backups}
                 - {name: MC_CONFIG_DIR, value: /work/.mc}
                 - {name: HOME, value: /work}

@@ -1,7 +1,7 @@
 # platform-db is default-deny for ingress. Allowed:
 #  - anything inside platform-db (instances, pooler, pg-dump job)
 #  - CNPG operator -> instance manager (8000)
-#  - Postgres/PgBouncer (5432) from the five client namespaces
+#  - Postgres/PgBouncer (5432) from the client namespaces
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
@@ -23,6 +23,6 @@ spec:
             matchExpressions:
               - key: kubernetes.io/metadata.name
                 operator: In
-                values: [airflow, polaris, ranger, keycloak, starrocks]
+                values: [airflow, polaris, ranger, keycloak, starrocks, ldap, metabase]
       ports:
         - {port: 5432, protocol: TCP}
