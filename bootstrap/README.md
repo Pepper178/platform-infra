@@ -178,7 +178,8 @@ The person then logs in at `https://<host>/auth/realms/<realm>/account`, changes
 [SQL clients](../README.md#107-sql-clients), `https://<host>/metabase`.
 
 Do not create people in the Keycloak console: the LDAP directory is the only place (Keycloak cannot write new users
-or group memberships to it).
+or group memberships to it). People who still exist as local Keycloak users (created before the directory):
+`scripts/ldap-user.sh migrate <user>` (copies them into LDAP, sets a new password, removes the local copy).
 
 ### 4.5 Groups
 
