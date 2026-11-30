@@ -1,0 +1,6 @@
+apiVersion: v2
+name: metabase
+description: In-house chart for Metabase (open-source BI, LDAP login) and metabase-init
+type: application
+version: 0.1.0
+appVersion: "v0.64.9.3"

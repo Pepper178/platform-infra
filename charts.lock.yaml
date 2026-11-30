@@ -73,3 +73,7 @@ charts:
     version: 1.22.0             # app 3.2.2
   ranger:
     type: local
+  lldap:
+    type: local
+  metabase:
+    type: local

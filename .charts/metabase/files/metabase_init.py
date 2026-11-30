@@ -1,9 +1,10 @@
 """metabase-init (PostSync Job): makes Metabase match Git. Idempotent; safe to re-run.
 
 1. First start only: Metabase's setup with the break-glass admin from Vault (metabase/admin). People never use it.
-2. Metabase groups for the platform's LDAP groups (GROUPS) and the LDAP group mapping: at every LDAP login
-   Metabase puts the person into the mapped groups (platform-admins -> Administrators).
-3. One Metabase database per StarRocks database people may query (DATABASES), all with the StarRocks account
+2. Metabase groups for the platform's LDAP groups (env GROUP_MAPPING = values `ldap.groups`) and the LDAP group
+   mapping: at every LDAP login Metabase puts the person into the mapped groups (platform-admins -> Administrators).
+3. One Metabase database per StarRocks database people may query (env DATABASES = values `init.databases`), all
+   with the StarRocks account
    `metabase` (Vault starrocks/metabase; Ranger lets it read warehouse.cube and warehouse.rpt only). The password
    is re-applied on every run, so a rotation in Vault reaches Metabase at the next sync.
 
@@ -17,12 +18,11 @@ import urllib.error
 import urllib.request
 
 URL = os.environ["MB_URL"].rstrip("/")
-LDAP_GROUPS_DN = "ou=groups,dc=platform,dc=local"
-# LDAP group -> Metabase group. "Administrators" is Metabase's built-in admin group.
-GROUPS = {"platform-admins": "Administrators", "data-engineers": "Data engineers", "analysts": "Analysts"}
-# Metabase database name -> StarRocks database (catalog.database). Add one here when a new serving layer appears
-# (and extend the Ranger policy "cube + rpt columns: analysts", which also covers the account metabase).
-DATABASES = {"Warehouse: rpt": "warehouse.rpt", "Warehouse: cube": "warehouse.cube"}
+LDAP_GROUPS_DN = os.environ["LDAP_GROUPS_DN"]  # ou=groups,<base DN>
+# LDAP group -> Metabase group ("Administrators" is Metabase's built-in admin group): values `ldap.groups`.
+GROUPS = json.loads(os.environ["GROUP_MAPPING"])
+# Metabase database name -> StarRocks database (catalog.database): values `init.databases`.
+DATABASES = json.loads(os.environ["DATABASES"])
 
 
 def log(*args):

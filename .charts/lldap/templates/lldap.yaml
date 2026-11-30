@@ -1,12 +1,8 @@
-# LDAP directory (lldap): the one place where people, their passwords and their groups live. Keycloak reads it
-# (user federation in manifests/keycloak/realm-*.yaml) for every UI login; StarRocks (SQL) and Metabase check
-# passwords against it directly. Data in Postgres (database lldap). No web route: lldap's UI only works at the
-# root path, so admins use scripts/ldap-user.sh or `kubectl -n ldap port-forward svc/lldap 17170`.
 apiVersion: apps/v1
 kind: Deployment
 metadata:
   name: lldap
-  namespace: ldap
+  labels: {{- include "lldap.labels" . | nindent 4 }}
 spec:
   replicas: 1
   strategy: {type: Recreate}
@@ -14,20 +10,23 @@ spec:
     matchLabels: {app: lldap}
   template:
     metadata:
-      labels: {app: lldap}
+      labels:
+        app: lldap
+        {{- include "lldap.labels" . | nindent 8 }}
     spec:
       enableServiceLinks: false       # Service "lldap" would inject LLDAP_* variables that lldap reads as config
       securityContext: {runAsNonRoot: true, runAsUser: 1000, runAsGroup: 1000, fsGroup: 1000}
       containers:
         - name: lldap
-          image: ghcr.io/pepper178/lldap:v0.6.3-alpine-rootless-d5011b4
+          image: {{ include "lldap.image" . }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
           env:
-            - {name: LLDAP_LDAP_BASE_DN, value: "dc=platform,dc=local"}
-            - {name: LLDAP_LDAP_USER_EMAIL, value: "admin@ldap.invalid"}   # lldap needs unique emails
-            - {name: LLDAP_FORCE_LDAP_USER_PASS_RESET, value: "always"}    # admin password = Vault ldap/admin
+            - {name: LLDAP_LDAP_BASE_DN, value: {{ .Values.baseDn | quote }}}
+            - {name: LLDAP_LDAP_USER_EMAIL, value: {{ .Values.adminEmail | quote }}}
+            - {name: LLDAP_FORCE_LDAP_USER_PASS_RESET, value: "always"}    # admin password = the Secret's (Vault)
             - {name: LLDAP_HTTP_URL, value: "http://localhost:17170"}      # reached through port-forward only
           envFrom:
-            - secretRef: {name: lldap}   # LLDAP_JWT_SECRET, LLDAP_KEY_SEED, LLDAP_LDAP_USER_PASS, LLDAP_DATABASE_URL
+            - secretRef: {name: {{ .Values.existingSecret }}}
           ports:
             - {name: ldap, containerPort: 3890}
             - {name: http, containerPort: 17170}
@@ -44,9 +43,7 @@ spec:
             periodSeconds: 10
           volumeMounts:
             - {name: data, mountPath: /data}
-          resources:
-            requests: {cpu: 20m, memory: 32Mi}
-            limits: {memory: 256Mi}
+          resources: {{- toYaml .Values.resources | nindent 12 }}
       volumes:
         - name: data
           emptyDir: {}    # nothing persistent here: data in Postgres, key derived from LLDAP_KEY_SEED
@@ -55,7 +52,7 @@ apiVersion: v1
 kind: Service
 metadata:
   name: lldap
-  namespace: ldap
+  labels: {{- include "lldap.labels" . | nindent 4 }}
 spec:
   selector: {app: lldap}
   ports:

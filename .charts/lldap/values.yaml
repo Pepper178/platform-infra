@@ -1,0 +1,30 @@
+# In-house lldap chart (platform-infra/.charts/lldap). Overridden by values/base|dev/lldap.yaml.
+# lldap: the one place where people, their passwords and their groups live. Keycloak reads it (user federation in the
+# realm file) for every UI login; StarRocks (SQL) and Metabase check passwords against it directly. Data in Postgres.
+# No web route: lldap's UI only works at the root path (kubectl -n ldap port-forward svc/lldap 17170).
+image:
+  repository: ghcr.io/pepper178/lldap
+  tag: ""                        # set in values/dev/lldap.yaml (rootless image: bash, curl, jq, lldap_set_password)
+  pullPolicy: IfNotPresent
+baseDn: dc=platform,dc=local
+adminEmail: admin@ldap.invalid   # lldap needs unique emails; the admin's must not clash with a person's
+# Secret (ExternalSecret, manifests/secrets/ldap.yaml): LLDAP_JWT_SECRET, LLDAP_KEY_SEED, LLDAP_LDAP_USER_PASS,
+# LLDAP_DATABASE_URL. The admin password is re-applied from it at every start (Vault ldap/admin).
+existingSecret: lldap
+resources: {}
+
+networkPolicy:
+  enabled: true
+  ldapClients: []                # namespaces allowed to reach LDAP 3890 (the web/API port stays namespace-only)
+
+init:                            # PostSync Job ldap-init: groups and service bind accounts (directory below)
+  enabled: true
+  existingSecret: ldap-init      # LLDAP_ADMIN_PASSWORD, SVC_<NAME>_PASSWORD per service account (Vault ldap/*)
+  resources: {}
+
+# What ldap-init keeps in the directory. groups: the platform groups (same names as in the Keycloak realm file);
+# never deleted by ldap-init. serviceAccounts: one bind account per consumer -> the lldap group that gives it its
+# rights; passwords from Vault ldap/<name>. People are never managed here (scripts/ldap-user.sh).
+directory:
+  groups: []
+  serviceAccounts: {}

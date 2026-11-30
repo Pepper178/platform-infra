@@ -1,0 +1,23 @@
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: lldap
+  namespace: argocd
+  annotations: {argocd.argoproj.io/sync-wave: "21"}
+spec:
+  project: default
+  destination: {server: https://kubernetes.default.svc, namespace: ldap}
+  sources:
+    - repoURL: git@github.com:Pepper178/platform-infra.git
+      targetRevision: main
+      path: .charts/lldap
+      helm:
+        releaseName: lldap
+        valueFiles: [$values/values/base/lldap.yaml, $values/values/dev/lldap.yaml]
+    - repoURL: git@github.com:Pepper178/platform-infra.git
+      targetRevision: main
+      ref: values
+  syncPolicy:
+    automated: {prune: true, selfHeal: true}
+    retry: {limit: 10, backoff: {duration: 30s, factor: 2, maxDuration: 5m}}
+    syncOptions: [CreateNamespace=true, ServerSideApply=true]

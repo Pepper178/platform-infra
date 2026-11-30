@@ -1,0 +1,20 @@
+# Metabase (in-house chart .charts/metabase). Keys: .charts/metabase/values.yaml.
+siteUrl: https://data-dev.pepper.io/metabase/      # Traefik strips /metabase (manifests/routing/metabase.yaml)
+db:
+  host: platform-pg-rw.platform-db
+  name: metabase
+ldap:
+  host: lldap.ldap.svc.cluster.local
+  port: 3890
+  security: none                 # cluster network only (NetworkPolicy ldap-ingress, values/base/lldap.yaml)
+  baseDn: dc=platform,dc=local
+  bindUser: svc-metabase
+  groups:                        # LDAP group -> Metabase group; only these may log in (README "Adding a group")
+    platform-admins: Administrators
+    data-engineers: Data engineers
+    analysts: Analysts
+init:
+  starrocksHost: starrocks-fe-service.starrocks.svc.cluster.local
+  databases:                     # read as StarRocks user `metabase` (Ranger: warehouse.cube, warehouse.rpt)
+    "Warehouse: rpt": warehouse.rpt
+    "Warehouse: cube": warehouse.cube

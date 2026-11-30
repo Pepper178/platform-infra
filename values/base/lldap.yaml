@@ -1,0 +1,12 @@
+# LDAP directory lldap (in-house chart .charts/lldap). Keys: .charts/lldap/values.yaml.
+baseDn: dc=platform,dc=local
+adminEmail: admin@ldap.invalid
+networkPolicy:
+  ldapClients: [keycloak, starrocks, metabase]   # who checks passwords or reads users
+# Platform groups: same names as in the Keycloak realm file (README "Adding a group").
+directory:
+  groups: [platform-admins, data-engineers, analysts]
+  serviceAccounts:
+    svc-keycloak: lldap_password_manager   # Keycloak writes password changes back
+    svc-starrocks: lldap_strict_readonly
+    svc-metabase: lldap_strict_readonly

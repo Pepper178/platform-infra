@@ -82,11 +82,11 @@ advice() {
     keycloak/clients/*|keycloak/usersync)
                           echo "Re-sync manifests-keycloak (keycloak-config-cli writes the client secret into Keycloak), then restart the consumers." ;;
     ranger/plugins)       echo "Re-sync app ranger (ranger-init sets the plugin password), then restart starrocks-fe-0." ;;
-    ldap/admin)           echo "lldap re-applies its admin password at every start: kubectl -n ldap rollout restart deploy/lldap, then re-sync manifests-ldap (ldap-init logs in with it)." ;;
-    ldap/svc-keycloak)    echo "Re-sync manifests-ldap (ldap-init sets it in lldap), then re-sync manifests-keycloak (user federation bind password)." ;;
-    ldap/svc-starrocks)   echo "Re-sync manifests-ldap (ldap-init sets it in lldap), then re-sync manifests-starrocks (security integration ldap is recreated)." ;;
-    ldap/svc-metabase)    echo "Re-sync manifests-ldap (ldap-init sets it in lldap), then: kubectl -n metabase rollout restart deploy/metabase" ;;
-    starrocks/metabase)   echo "Re-sync manifests-starrocks (sets the password), then re-sync manifests-metabase (metabase-init updates the connections)." ;;
+    ldap/admin)           echo "lldap re-applies its admin password at every start: kubectl -n ldap rollout restart deploy/lldap, then re-sync the lldap app (ldap-init logs in with it)." ;;
+    ldap/svc-keycloak)    echo "Re-sync the lldap app (ldap-init sets it in lldap), then re-sync manifests-keycloak (user federation bind password)." ;;
+    ldap/svc-starrocks)   echo "Re-sync the lldap app (ldap-init sets it in lldap), then re-sync manifests-starrocks (security integration ldap is recreated)." ;;
+    ldap/svc-metabase)    echo "Re-sync the lldap app (ldap-init sets it in lldap), then: kubectl -n metabase rollout restart deploy/metabase" ;;
+    starrocks/metabase)   echo "Re-sync manifests-starrocks (sets the password), then re-sync the metabase app (metabase-init updates the connections)." ;;
     metabase/core)        echo "Metabase encrypts stored connection details with this key: rotate it with Metabase's rotate-encryption-key command (Metabase docs), never only here." ;;
     github/ghcr-pull)     echo "Node credentials too: make -C bootstrap registry RESTART_K3S=1" ;;
     *)                    echo "Restart the workloads listed above (most programs read secrets only at start)." ;;

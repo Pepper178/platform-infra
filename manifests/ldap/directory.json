@@ -1,9 +1,0 @@
-{
-  "_comment": "What ldap-init keeps in the directory. groups: the platform groups (same names as in the Keycloak realm file); never deleted here. service_accounts: one bind account per consumer and the lldap group that gives it its rights; passwords from Vault ldap/<name>. People are never managed here.",
-  "groups": ["platform-admins", "data-engineers", "analysts"],
-  "service_accounts": {
-    "svc-keycloak": "lldap_password_manager",
-    "svc-starrocks": "lldap_strict_readonly",
-    "svc-metabase": "lldap_strict_readonly"
-  }
-}
