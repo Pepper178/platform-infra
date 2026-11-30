@@ -168,7 +168,7 @@ From the repo root, on the node (or anywhere with `kubectl`):
 
 ```bash
 scripts/ldap-user.sh add jdoe jane.doe@example.com Jane Doe analysts   # user name = SQL user name too
-scripts/ldap-user.sh passwd jdoe        # a first password (hidden prompt); hand it over safely
+scripts/ldap-user.sh passwd jdoe        # a first password, 8+ characters (hidden prompt); hand it over safely
 scripts/ldap-user.sh sync               # Keycloak + Ranger now instead of within 15-30 minutes
 ```
 

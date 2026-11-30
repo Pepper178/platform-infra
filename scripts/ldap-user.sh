@@ -5,7 +5,7 @@
 #   scripts/ldap-user.sh list                                  people, their groups
 #   scripts/ldap-user.sh groups                                groups and their members
 #   scripts/ldap-user.sh add <user> <email> <first> <last> [<group> ...]
-#   scripts/ldap-user.sh passwd <user>                         set a password (hidden prompt, or one line on stdin)
+#   scripts/ldap-user.sh passwd <user>                         set a password, 8+ characters (hidden prompt, or stdin)
 #   scripts/ldap-user.sh join <user> <group>  |  leave <user> <group>
 #   scripts/ldap-user.sh remove <user>                         delete the person (asks; YES=1 skips the question)
 #   scripts/ldap-user.sh sync                                  apply now: Keycloak user sync + ranger-usersync
@@ -96,7 +96,7 @@ read_password() { # <user> -> PASSWORD (hidden prompt twice, or one line on stdi
   else
     IFS= read -r PASSWORD || [[ -n "${PASSWORD:-}" ]] || die "no password on stdin"   # a last line without newline is fine
   fi
-  [[ ${#PASSWORD} -ge 12 ]] || die "at least 12 characters"
+  [[ ${#PASSWORD} -ge 8 ]] || die "at least 8 characters"
 }
 
 migrate() { # <user>: local Keycloak user -> LDAP. While both exist, Keycloak fails to list the group's members
