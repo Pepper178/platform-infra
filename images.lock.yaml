@@ -2,4 +2,6 @@
 # Written by the platform-images build workflow; ArgoCD does not read this file.
 images:
   airflow: ghcr.io/pepper178/airflow:3.2.2-229591a
+  lldap: ghcr.io/pepper178/lldap:v0.6.3-alpine-rootless-d5011b4
+  metabase: ghcr.io/pepper178/metabase:v0.64.9.3-d5011b4
   ranger-admin: ghcr.io/pepper178/ranger-admin:2.9.0-0e2ab81
