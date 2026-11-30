@@ -11,7 +11,7 @@ ldap:
   bindUser: svc-metabase
   groups:                        # LDAP group -> Metabase group; only these may log in (README "Adding a group")
     platform-admins: Administrators
-    data-engineers: Data engineers
+    data-engineers: Data Engineers
     analysts: Analysts
 init:
   starrocksHost: starrocks-fe-service.starrocks.svc.cluster.local

@@ -73,7 +73,15 @@ session = call("POST", "/api/session", {"username": email, "password": password}
 # 2. groups and LDAP group mapping
 existing = {g["name"]: g["id"] for g in call("GET", "/api/permissions/group", session=session)}
 for name in GROUPS.values():
-    if name not in existing:
+    if name in existing:
+        continue
+    # same name in other capitals (spelling changed in the values): rename it, keeping members and permissions
+    old = next((n for n in existing if n.lower() == name.lower()), None)
+    if old:
+        call("PUT", f"/api/permissions/group/{existing[old]}", {"name": name}, session=session)
+        existing[name] = existing.pop(old)
+        log(f"group {old}: renamed to {name}")
+    else:
         existing[name] = call("POST", "/api/permissions/group", {"name": name}, session=session)["id"]
         log(f"group {name}: created")
 mapping = {f"cn={ldap},{LDAP_GROUPS_DN}": [existing[mb]] for ldap, mb in GROUPS.items()}

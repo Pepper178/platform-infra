@@ -160,7 +160,7 @@ Section numbers and the contents list are generated: edit headings, then run `py
 | `/argocd` | Keycloak SSO | admin | read-only | no access |
 | `/airflow` | Keycloak SSO | Admin | User (trigger/edit DAGs) | Viewer |
 | `/silo/` (admin network) | Keycloak SSO | `consoleAdmin` | `readwrite` | no access |
-| `/metabase` | LDAP username + password | Metabase admin | Data engineers | Analysts (all see `cube`, `rpt`) |
+| `/metabase` | LDAP username + password | Metabase admin | Data Engineers | Analysts (all see `cube`, `rpt`) |
 | `/ranger` (admin network) | break-glass `admin` only (no SSO in Ranger 2.9) | | | |
 | `/starrocks` (admin network) | native `root` only (break-glass) | | | |
 | `/polaris` | API only (Polaris principals) | | | |
@@ -237,7 +237,7 @@ same password: a change in either place (Keycloak account console, `ldap-user.sh
 | Group | ArgoCD | Airflow | Silo console | StarRocks (Ranger) | Metabase |
 |---|---|---|---|---|---|
 | `platform-admins` | admin | Admin | `consoleAdmin` | everything | Administrators |
-| `data-engineers` | read-only | User (trigger/edit DAGs) | `readwrite` | read every table and view | Data engineers |
+| `data-engineers` | read-only | User (trigger/edit DAGs) | `readwrite` | read every table and view | Data Engineers |
 | `analysts` | no access | Viewer | no access | read `warehouse.cube`, `warehouse.rpt` | Analysts |
 
 Metabase queries StarRocks as one account (`metabase`) that may read `cube` and `rpt` only, so in Metabase every

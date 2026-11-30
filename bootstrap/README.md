@@ -186,7 +186,7 @@ or group memberships to it). People who still exist as local Keycloak users (cre
 | Group | Gets |
 |---|---|
 | `platform-admins` | admin everywhere (ArgoCD `role:admin`, Airflow Admin, Silo `consoleAdmin`, all data in StarRocks, Metabase Administrators) |
-| `data-engineers` | build and run pipelines: ArgoCD read-only, Airflow User, Silo `readwrite`, read all data in StarRocks, Metabase Data engineers |
+| `data-engineers` | build and run pipelines: ArgoCD read-only, Airflow User, Silo `readwrite`, read all data in StarRocks, Metabase Data Engineers |
 | `analysts` | Airflow Viewer; read curated data in StarRocks (`warehouse.cube`, `warehouse.rpt`); Metabase Analysts |
 
 Change membership with `scripts/ldap-user.sh join|leave <user> <group>`, then `scripts/ldap-user.sh sync`. UIs pick
