@@ -1,6 +1,8 @@
 # Realm `pepper`, applied by keycloak-config-cli (PostSync Job in this folder).
 # Client secrets are substituted from env at runtime: $(env:<CLIENT>_CLIENT_SECRET). No secrets in Git.
-# Users are NOT managed here (see bootstrap/README.md). Groups are fully managed: groups not listed here are removed.
+# People are NOT managed here: they live in the LDAP directory (lldap, namespace ldap) and Keycloak reads them through
+# the user federation `ldap` at the bottom of this file (README "Identity and access"). Groups are fully managed:
+# groups not listed here are removed; their members come from the LDAP groups of the same name.
 realm: pepper
 enabled: true
 displayName: Pepper data platform
@@ -126,34 +128,6 @@ clients:
         post.logout.redirect.uris: "https://data-dev.pepper.io/ranger/*"
       defaultClientScopes: [basic, profile, email, roles, web-origins, acr, groups]
       optionalClientScopes: [offline_access]
-    - clientId: starrocks
-      name: starrocks
-      enabled: true
-      protocol: openid-connect
-      publicClient: false
-      clientAuthenticatorType: client-secret
-      secret: $(env:STARROCKS_CLIENT_SECRET)
-      standardFlowEnabled: true
-      directAccessGrantsEnabled: false
-      serviceAccountsEnabled: false
-      rootUrl: https://data-dev.pepper.io/starrocks
-      baseUrl: /starrocks/
-      redirectUris: ["https://data-dev.pepper.io/starrocks/*"]
-      webOrigins: ["https://data-dev.pepper.io"]
-      attributes:
-        post.logout.redirect.uris: "https://data-dev.pepper.io/starrocks/*"
-      defaultClientScopes: [basic, profile, email, roles, web-origins, acr, groups]
-      optionalClientScopes: [offline_access]
-      protocolMappers:
-        # StarRocks security integrations require aud=starrocks (required_audience)
-        - name: audience
-          protocol: openid-connect
-          protocolMapper: oidc-audience-mapper
-          consentRequired: false
-          config:
-            included.client.audience: starrocks
-            access.token.claim: "true"
-            id.token.claim: "false"
     - clientId: silo
       name: silo
       enabled: true
@@ -201,29 +175,6 @@ clients:
       attributes:
       defaultClientScopes: [basic, profile, email, roles, web-origins, acr, groups]
       optionalClientScopes: [offline_access]
-    # Public client for SQL tools: scripts/starrocks-token.sh gets a token with the device flow (browser login),
-    # the token is the credential for StarRocks (security integration keycloak_jwt, aud=starrocks).
-    - clientId: starrocks-cli
-      name: starrocks-cli
-      enabled: true
-      protocol: openid-connect
-      publicClient: true
-      standardFlowEnabled: false
-      directAccessGrantsEnabled: false
-      serviceAccountsEnabled: false
-      attributes:
-        oauth2.device.authorization.grant.enabled: "true"
-      defaultClientScopes: [basic, profile, roles, groups]
-      optionalClientScopes: [offline_access]
-      protocolMappers:
-        - name: audience
-          protocol: openid-connect
-          protocolMapper: oidc-audience-mapper
-          consentRequired: false
-          config:
-            included.client.audience: starrocks
-            access.token.claim: "true"
-            id.token.claim: "false"
     # Machine client for the ranger-usersync CronJob (namespace ranger): reads users/groups, nothing else.
     - clientId: ranger-usersync
       name: ranger-usersync
@@ -243,3 +194,94 @@ users:
     serviceAccountClientId: ranger-usersync
     clientRoles:
       realm-management: [view-users]   # composite: query-users + query-groups (read-only)
+
+# User federation: people and their group memberships come from the LDAP directory (lldap, namespace ldap).
+# - READ users (filter: no lldap system accounts, no service accounts) and the three platform groups;
+# - WRITE passwords only (edit mode WRITABLE, every attribute mapper read-only): a password changed in the
+#   account console or reset by an admin in Keycloak lands in LDAP, so StarRocks and Metabase see it too;
+# - never create users or change group membership in Keycloak: do it in LDAP (scripts/ldap-user.sh).
+# Bind account svc-keycloak (Vault ldap/svc-keycloak) is in lldap_password_manager (read all, set passwords).
+components:
+  org.keycloak.storage.UserStorageProvider:
+    - name: ldap
+      providerId: ldap
+      subComponents:
+        org.keycloak.storage.ldap.mappers.LDAPStorageMapper:
+          - name: username
+            providerId: user-attribute-ldap-mapper
+            subComponents: {}
+            config:
+              ldap.attribute: [uid]
+              user.model.attribute: [username]
+              read.only: ["true"]
+              always.read.value.from.ldap: ["false"]
+              is.mandatory.in.ldap: ["true"]
+          - name: email
+            providerId: user-attribute-ldap-mapper
+            subComponents: {}
+            config:
+              ldap.attribute: [mail]
+              user.model.attribute: [email]
+              read.only: ["true"]
+              always.read.value.from.ldap: ["true"]
+              is.mandatory.in.ldap: ["false"]
+          - name: first name
+            providerId: user-attribute-ldap-mapper
+            subComponents: {}
+            config:
+              ldap.attribute: [givenName]
+              user.model.attribute: [firstName]
+              read.only: ["true"]
+              always.read.value.from.ldap: ["true"]
+              is.mandatory.in.ldap: ["false"]
+          - name: last name
+            providerId: user-attribute-ldap-mapper
+            subComponents: {}
+            config:
+              ldap.attribute: [sn]
+              user.model.attribute: [lastName]
+              read.only: ["true"]
+              always.read.value.from.ldap: ["true"]
+              is.mandatory.in.ldap: ["false"]
+          - name: groups
+            providerId: group-ldap-mapper
+            subComponents: {}
+            config:
+              groups.dn: ["ou=groups,dc=platform,dc=local"]
+              # only the groups that grant something in the platform; add a new one here and in `groups:` above
+              groups.ldap.filter: ["(|(cn=platform-admins)(cn=data-engineers)(cn=analysts))"]
+              group.name.ldap.attribute: [cn]
+              group.object.classes: [groupOfUniqueNames]
+              preserve.group.inheritance: ["false"]
+              membership.ldap.attribute: [member]
+              membership.attribute.type: [DN]
+              membership.user.ldap.attribute: [uid]
+              mode: [READ_ONLY]
+              user.roles.retrieve.strategy: [LOAD_GROUPS_BY_MEMBER_ATTRIBUTE]
+              groups.path: [/]
+              drop.non.existing.groups.during.sync: ["false"]
+              ignore.missing.groups: ["false"]
+      config:
+        enabled: ["true"]
+        priority: ["0"]
+        vendor: [other]
+        connectionUrl: ["ldap://lldap.ldap.svc.cluster.local:3890"]
+        bindDn: ["uid=svc-keycloak,ou=people,dc=platform,dc=local"]
+        bindCredential: ["$(env:LDAP_BIND_PASSWORD)"]
+        authType: [simple]
+        usersDn: ["ou=people,dc=platform,dc=local"]
+        usernameLDAPAttribute: [uid]
+        rdnLDAPAttribute: [uid]
+        uuidLDAPAttribute: [entryUUID]
+        userObjectClasses: [person]
+        customUserSearchFilter: ["(&(!(memberOf=cn=lldap_admin,ou=groups,dc=platform,dc=local))(!(memberOf=cn=lldap_strict_readonly,ou=groups,dc=platform,dc=local))(!(memberOf=cn=lldap_password_manager,ou=groups,dc=platform,dc=local)))"]
+        searchScope: ["1"]
+        pagination: ["false"]
+        editMode: [WRITABLE]
+        syncRegistrations: ["false"]
+        importEnabled: ["true"]
+        trustEmail: ["true"]
+        fullSyncPeriod: ["900"]
+        changedSyncPeriod: ["-1"]
+        cachePolicy: [DEFAULT]
+        connectionPooling: ["true"]

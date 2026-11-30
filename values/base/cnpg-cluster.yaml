@@ -25,6 +25,8 @@ cluster:
     - {name: ranger, ensure: present, login: true, passwordSecret: {name: pg-role-ranger}}
     - {name: keycloak, ensure: present, login: true, passwordSecret: {name: pg-role-keycloak}}
     - {name: raw_reader, ensure: present, login: true, passwordSecret: {name: pg-role-raw-reader}}
+    - {name: lldap, ensure: present, login: true, passwordSecret: {name: pg-role-lldap}}
+    - {name: metabase, ensure: present, login: true, passwordSecret: {name: pg-role-metabase}}
   postgresql:
     # TLS only. Each role may connect only to the database with its own name (sameuser),
     # raw_reader only to sample_olist, postgres (superuser) for backups. Everything else is rejected.

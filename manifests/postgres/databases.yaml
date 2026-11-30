@@ -59,3 +59,27 @@ spec:
   owner: postgres
   ensure: present
   databaseReclaimPolicy: retain
+---
+apiVersion: postgresql.cnpg.io/v1
+kind: Database
+metadata:
+  name: lldap
+  namespace: platform-db
+spec:
+  cluster: {name: platform-pg}
+  name: lldap
+  owner: lldap
+  ensure: present
+  databaseReclaimPolicy: retain
+---
+apiVersion: postgresql.cnpg.io/v1
+kind: Database
+metadata:
+  name: metabase
+  namespace: platform-db
+spec:
+  cluster: {name: platform-pg}
+  name: metabase
+  owner: metabase
+  ensure: present
+  databaseReclaimPolicy: retain

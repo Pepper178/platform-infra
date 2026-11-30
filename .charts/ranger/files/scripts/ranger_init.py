@@ -29,7 +29,7 @@ else:
     log(f"servicedef {sd['name']}: created (id {r.call('POST', f'{API}/servicedef', sd)['id']})")
 
 # 2. principals referenced by policies. Keycloak users/groups come from ranger-usersync; the groups are also
-#    created here so policies validate before the first usersync run. Native StarRocks users: root, dbt.
+#    created here so policies validate before the first usersync run. Native StarRocks users: root, dbt, metabase.
 groups = [{"name": g, "description": f"Keycloak group {g}", "groupSource": 1,
            "otherAttributes": json.dumps({"sync_source": "keycloak"})}
           for g in ("platform-admins", "data-engineers", "analysts")]
@@ -39,11 +39,11 @@ if missing:
 log("groups:", ", ".join(g["name"] for g in groups), f"({len(missing)} created)")
 svc_users = [{"name": u, "firstName": u, "lastName": "starrocks", "userSource": 1, "status": 1, "isVisible": 1,
               "userRoleList": ["ROLE_USER"], "otherAttributes": json.dumps({"sync_source": "starrocks-native"})}
-             for u in ("root", "dbt")]
+             for u in ("root", "dbt", "metabase")]
 missing = [u for u in svc_users if not r.get_user(u["name"])]
 if missing:
     r.call("POST", "/service/xusers/ugsync/users", {"vXUsers": missing})
-log("native users: root, dbt", f"({len(missing)} created)")
+log("native users: root, dbt, metabase", f"({len(missing)} created)")
 
 # 3. plugin account: StarRocks FEs download policies/userstore with it (Ranger 2.9 refuses anonymous downloads).
 #    Internal user (password = Vault platform/ranger/plugins); an external user of that name (auto-created by

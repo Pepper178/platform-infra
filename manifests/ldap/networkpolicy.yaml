@@ -1,0 +1,21 @@
+# ldap is default-deny for ingress. LDAP (3890) only from the namespaces that check passwords or read users;
+# the web/API port (17170) only from inside the namespace (ldap-init) and kubectl port-forward.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: ldap-ingress
+  namespace: ldap
+spec:
+  podSelector: {}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector: {}
+    - from:
+        - namespaceSelector:
+            matchExpressions:
+              - key: kubernetes.io/metadata.name
+                operator: In
+                values: [keycloak, starrocks, metabase]
+      ports:
+        - {port: 3890, protocol: TCP}

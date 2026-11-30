@@ -6,3 +6,4 @@ samples/.data/
 *.tgz
 # CI scratch
 .rendered/
+__pycache__/

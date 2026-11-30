@@ -107,7 +107,7 @@
  },
  {
   "name": "cube + rpt columns: analysts",
-  "description": "Analysts read the serving layers only (no stg, marts, raw_*).",
+  "description": "Analysts and Metabase (native user metabase) read the serving layers only (no stg, marts, raw_*).",
   "isEnabled": true,
   "isAuditEnabled": true,
   "resources": {
@@ -149,7 +149,9 @@
       "isAllowed": true
      }
     ],
-    "users": [],
+    "users": [
+     "metabase"
+    ],
     "groups": [
      "analysts"
     ],
