@@ -261,7 +261,7 @@ People exist only in LDAP. Run on the node (or anywhere with `kubectl`), from th
 
 ```bash
 scripts/ldap-user.sh add jdoe jane.doe@example.com Jane Doe analysts   # user name = SQL user name
-scripts/ldap-user.sh passwd jdoe            # hidden prompt; tell the person, they change it in the account console
+scripts/ldap-user.sh passwd jdoe            # 8+ characters, hidden prompt; the person changes it in the account console
 scripts/ldap-user.sh join jdoe data-engineers
 scripts/ldap-user.sh leave jdoe analysts
 scripts/ldap-user.sh list                   # people and their groups
