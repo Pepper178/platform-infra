@@ -77,8 +77,10 @@ for name in GROUPS.values():
         continue
     # same name in other capitals (spelling changed in the values): rename it, keeping members and permissions
     old = next((n for n in existing if n.lower() == name.lower()), None)
-    if old:
-        call("PUT", f"/api/permissions/group/{existing[old]}", {"name": name}, session=session)
+    if old:  # via a temporary name: Metabase compares group names ignoring capitals, so "a" -> "A" is a clash
+        gid = existing[old]
+        call("PUT", f"/api/permissions/group/{gid}", {"name": f"{name} (renaming)"}, session=session)
+        call("PUT", f"/api/permissions/group/{gid}", {"name": name}, session=session)
         existing[name] = existing.pop(old)
         log(f"group {old}: renamed to {name}")
     else:
