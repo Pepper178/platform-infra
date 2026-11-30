@@ -172,7 +172,7 @@ scripts/vault-secret.sh get keycloak/admin          # from the repo root: the Ke
    (not enforced by the realm today).
 5. The person checks the login at `https://<host>/auth/realms/<realm>/account`.
 
-SQL login (DBeaver etc.): `scripts/starrocks-token.sh --watch` ([SQL clients](../README.md#95-sql-clients)).
+SQL login (DBeaver etc.): `scripts/starrocks-token.sh --watch` ([SQL clients](../README.md#97-sql-clients)).
 
 ### 4.5 Groups
 

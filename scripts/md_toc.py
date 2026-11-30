@@ -8,7 +8,8 @@ For each file:
   heading without a number, put it where it belongs, run this script: everything after it is renumbered;
 - the block between `<!-- toc` and `<!-- /toc -->` is regenerated (inserted before the first `##` if missing);
 - a line `<sub>[↑ Contents](#contents)</sub>` ends every top-level section;
-- links to headings whose number changed are rewritten, in this file and in the other files;
+- links to headings whose number changed are rewritten, in this file and in the other files; a link may also name
+  a heading without its number (`#sql-clients`) or with an outdated one: it is rewritten to the heading's anchor;
 - relative links are checked: the file must exist, the `#anchor` must be a heading of it (GitHub's anchor rules).
 
 --check: change nothing; exit 1 if a file is not up to date or a link is broken (CI runs this).
@@ -57,7 +58,7 @@ def headings(lines):
 
 
 def render(path, text):
-    """New text of a file and the anchor renames {old: new}."""
+    """New text of a file, the anchor renames {old: new}, {anchor without number: [anchors]}, all anchors."""
     lines = text.split("\n")
     # drop the old contents block and back links
     if any(line.startswith(TOC_START[:9]) for line in lines):
@@ -68,7 +69,7 @@ def render(path, text):
 
     heads = headings(lines)
     old = anchors([t for _, _, t in heads])
-    counters, titles, levels, first_h2, prev = [0, 0, 0], [], [], None, 1
+    counters, titles, levels, first_h2, prev, bare_titles = [0, 0, 0], [], [], None, 1, []
     for i, level, title in heads:
         if 2 <= level <= 4:
             if level > prev + 1:
@@ -77,6 +78,7 @@ def render(path, text):
             counters[d] += 1
             counters[d + 1 :] = [0] * (2 - d)
             num = ".".join(str(c) for c in counters[: d + 1]) + ("." if d == 0 else "")
+            bare_titles.append((len(titles), NUMBER.sub("", title)))
             title = f"{num} {NUMBER.sub('', title)}"
             lines[i] = f"{'#' * level} {title}"
             if level == 2 and first_h2 is None:
@@ -84,13 +86,16 @@ def render(path, text):
         titles.append(title)
         levels.append(level)
     if first_h2 is None:
-        return "\n".join(lines), {}
+        return "\n".join(lines), {}, {}, set(anchors([t for _, _, t in heads]))
 
     # anchors after numbering, with the "Contents" heading in front of the first ## heading
     k = next(n for n, (i, _, _) in enumerate(heads) if i == first_h2)
     new = anchors(titles[:k] + ["Contents"] + titles[k:])
     new = new[:k] + new[k + 1 :]
     renames = {o: n for o, n in zip(old, new, strict=True) if o != n}
+    bare = {}
+    for n, t in bare_titles:
+        bare.setdefault(slug(t), []).append(new[n])
     toc_lines = [
         f"{'  ' * (lv - 2)}- [{t}](#{a})" for t, lv, a in zip(titles, levels, new, strict=True) if 2 <= lv <= 4
     ]
@@ -111,7 +116,7 @@ def render(path, text):
     while out and out[-1].strip() in ("", "---"):
         out.pop()
     out += ["", BACK, ""]
-    return "\n".join(out), renames
+    return "\n".join(out), renames, bare, {*new, "contents"}
 
 
 def links(text):
@@ -135,11 +140,11 @@ def main():
         files = [f for f in ls.stdout.split() if not f.startswith(".charts/")]
     files = [os.path.normpath(f) for f in files]
 
-    new, renames = {}, {}
+    new, renames, bare, valid = {}, {}, {}, {}
     for f in files:
         with open(f, encoding="utf-8") as fh:
             old_text = fh.read()
-        new[f], renames[f] = render(f, old_text)
+        new[f], renames[f], bare[f], valid[f] = render(f, old_text)
 
     # follow renamed anchors in every file's links (not in the generated contents block or in code)
     def fix(src):
@@ -149,7 +154,11 @@ def main():
                 return m.group(0)
             target, anchor = url.split("#", 1)
             tf = os.path.normpath(os.path.join(os.path.dirname(src), target)) if target else src
-            return f"]({target}#{renames.get(tf, {}).get(anchor, anchor)})"
+            anchor = renames.get(tf, {}).get(anchor, anchor)
+            if tf in valid and anchor not in valid[tf]:
+                match = bare[tf].get(re.sub(r"^\d+-", "", anchor), [])
+                anchor = match[0] if len(match) == 1 else anchor
+            return f"]({target}#{anchor})"
 
         out, skip = [], False
         for line in new[src].split("\n"):

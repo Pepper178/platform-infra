@@ -57,16 +57,22 @@ Section numbers and the contents list are generated: edit headings, then run `py
     - [8.2.3 Rename the realm](#823-rename-the-realm)
     - [8.2.4 Add a second realm](#824-add-a-second-realm)
 - [9. Data access](#9-data-access)
-  - [9.1 Who can read what](#91-who-can-read-what)
-  - [9.2 Policies](#92-policies)
-  - [9.3 Users and groups](#93-users-and-groups)
-  - [9.4 Logins, audit and the Ranger UI](#94-logins-audit-and-the-ranger-ui)
-  - [9.5 SQL clients](#95-sql-clients)
-    - [9.5.1 Token watcher](#951-token-watcher)
-    - [9.5.2 DBeaver](#952-dbeaver)
-    - [9.5.3 mysql and Python](#953-mysql-and-python)
-    - [9.5.4 Querying the catalogs](#954-querying-the-catalogs)
-    - [9.5.5 SQL login problems](#955-sql-login-problems)
+  - [9.1 How access is enforced](#91-how-access-is-enforced)
+  - [9.2 Who can read what](#92-who-can-read-what)
+  - [9.3 Policies](#93-policies)
+    - [9.3.1 Where they live](#931-where-they-live)
+    - [9.3.2 Change access: an example](#932-change-access-an-example)
+    - [9.3.3 Rules Ranger enforces](#933-rules-ranger-enforces)
+    - [9.3.4 Not set up yet](#934-not-set-up-yet)
+  - [9.4 Users and groups](#94-users-and-groups)
+  - [9.5 Logins, audit and the Ranger UI](#95-logins-audit-and-the-ranger-ui)
+  - [9.6 Polaris and Ranger](#96-polaris-and-ranger)
+  - [9.7 SQL clients](#97-sql-clients)
+    - [9.7.1 Token watcher](#971-token-watcher)
+    - [9.7.2 DBeaver](#972-dbeaver)
+    - [9.7.3 mysql and Python](#973-mysql-and-python)
+    - [9.7.4 Querying the catalogs](#974-querying-the-catalogs)
+    - [9.7.5 SQL login problems](#975-sql-login-problems)
 - [10. Backups and restore](#10-backups-and-restore)
   - [10.1 What is backed up](#101-what-is-backed-up)
   - [10.2 Access and limits](#102-access-and-limits)
@@ -524,10 +530,39 @@ separate set of users, groups and clients.
 
 ## 9. Data access
 
-StarRocks authorizes every statement with **Apache Ranger** (fe.conf `access_control = ranger`; external catalogs
-`"catalog.access.control" = "ranger"`). Ranger service `starrocks_dev`, policies from Git.
+StarRocks authorizes every SQL statement with **Apache Ranger** (fe.conf `access_control = ranger`; external catalogs
+`"catalog.access.control" = "ranger"`). Ranger service `starrocks_dev`; the policies come from Git. Polaris is not
+connected to Ranger ([Polaris and Ranger](#96-polaris-and-ranger)).
 
-### 9.1 Who can read what
+### 9.1 How access is enforced
+
+```
+person (Keycloak user + group) ──SQL──► StarRocks ──asks──► Ranger: may this group do this?
+                                             │                (policies from Git, users/groups from Keycloak)
+                                             │ if allowed
+                                             ▼
+                                   Polaris (Iceberg REST catalog), as ONE service principal "starrocks"
+                                             ▼
+                                   files in s3://warehouse
+```
+
+- **Ranger decides per person**, through their Keycloak group: which catalogs, databases, tables, columns and views,
+  and which statements.
+- **Polaris sees only StarRocks.** StarRocks logs in to Polaris as principal `starrocks` with read/write on the whole
+  catalog `warehouse`; Polaris cannot tell people apart. Per-person rules therefore live in Ranger only.
+- Polaris has its own role model (principal → principal role → catalog role → privileges), set up by
+  `manifests/polaris/polaris-bootstrap.py`, for services only:
+
+  | Principal | Principal role → catalog role | Rights | Credentials |
+  |---|---|---|---|
+  | `starrocks` | `engine_rw` → `warehouse_rw` | read/write catalog `warehouse` | Vault `polaris/starrocks` |
+  | `reader` | `reader_ro` → `warehouse_ro` | read catalog `warehouse` | Vault `polaris/reader` |
+
+- **Bypass:** a tool that talks to Polaris directly (Spark, PyIceberg, Trino, ...) skips Ranger and gets the
+  principal's full rights. Polaris credentials are for services only; never hand them to people.
+- dbt (Airflow) goes through StarRocks as native user `dbt`, so Ranger checks it too.
+
+### 9.2 Who can read what
 
 | Who | Access |
 |---|---|
@@ -536,38 +571,108 @@ StarRocks authorizes every statement with **Apache Ranger** (fe.conf `access_con
 | `data-engineers` | read every table and view (incl. `raw_ldz`); no writes |
 | `analysts` | read `warehouse.cube` and `warehouse.rpt` only |
 
-### 9.2 Policies
+### 9.3 Policies
 
-Edit `.charts/ranger/files/policies/*.json`, PR, merge. ArgoCD syncs `ranger`; the `ranger-init` PostSync Job
-creates/updates policies by name and **deletes policies not in Git** (UI edits are overwritten). The FE polls Ranger
-every 30 s.
+#### 9.3.1 Where they live
 
-Ranger allows each access type only on one resource level (`usage`: catalog, `create table`: database,
-`insert`/`delete`/`drop`: table, `select`: column or view) and rejects two policies with identical resources, so add
-principals to the existing policy instead of copying it.
+`.charts/ranger/files/policies/`, one file per resource level (a JSON list of policies each):
 
-### 9.3 Users and groups
+| File | Resource level | Contains |
+|---|---|---|
+| `10-catalogs.json` | catalog | `usage`, `create database`: who may see and use each catalog |
+| `20-databases.json` | catalog + database | `create table`/`view`/..., `drop`, `alter` |
+| `30-tables.json` | catalog + database + table | `insert`, `delete`, `update`, `drop`, `alter`, `export`, `refresh` |
+| `40-columns.json` | ... + column | `select` on tables (all columns or chosen ones) |
+| `50-views.json` | catalog + database + view | `select`, `drop`, `alter` on views (`raw_ldz` is views) |
+| `60-admin-only.json` | system, users, resources, storage volumes, functions, materialized views | admin-only rights |
+
+Change them in Git, never in the Ranger UI: PR, merge, ArgoCD syncs `ranger`, and the `ranger-init` PostSync Job
+creates/updates policies **by name** and **deletes policies not in Git** (UI edits are overwritten). The FE polls
+Ranger every 30 s, so a merged change applies within about a minute of the sync.
+
+#### 9.3.2 Change access: an example
+
+Analysts should also read the table `marts.dim_customers`. Reading a table is `select` on its columns, so add a
+policy to `40-columns.json` (catalog `usage` on `warehouse` they already have in `10-catalogs.json`):
+
+```json
+{
+  "name": "marts.dim_customers: analysts",
+  "description": "Analysts may read the customer dimension.",
+  "isEnabled": true,
+  "isAuditEnabled": true,
+  "resources": {
+    "catalog":  {"values": ["warehouse"],     "isExcludes": false, "isRecursive": false},
+    "database": {"values": ["marts"],         "isExcludes": false, "isRecursive": false},
+    "table":    {"values": ["dim_customers"], "isExcludes": false, "isRecursive": false},
+    "column":   {"values": ["*"],             "isExcludes": false, "isRecursive": false}
+  },
+  "policyItems": [
+    {"accesses": [{"type": "select", "isAllowed": true}], "users": [], "groups": ["analysts"], "delegateAdmin": false}
+  ]
+}
+```
+
+Other common changes:
+
+- **A group gets access that an existing policy already describes** (same resources): add the group to that
+  policy's `groups`; don't copy the policy.
+- **A new group:** create it in the realm file ([Keycloak realm](#82-keycloak-realm)), then name it in the policies.
+- **A new catalog or raw source:** `usage` in `10-catalogs.json` plus `select` in `40-columns.json` (tables) or
+  `50-views.json` (views), for `dbt` and the groups that may read it.
+- **A new layer (database) in `warehouse`:** nothing for `dbt` (its policies use `*`); add it to the analysts'
+  `cube + rpt` policy if analysts should read it.
+
+Check after the sync: `kubectl -n ranger logs job/ranger-init` lists every policy created, updated or deleted; then
+try the query as a member of the group.
+
+#### 9.3.3 Rules Ranger enforces
+
+- Each access type is valid on **one resource level only**: `usage` on catalog, `create table`/`create view` on
+  database, `insert`/`delete`/`drop` on table, `select` on column or view. An access on the wrong level is rejected
+  by `ranger-init` (the sync fails, nothing changes).
+- Two policies with **identical resources** are rejected: extend the existing one instead.
+- Policies only allow (no deny items are used): no matching policy = denied.
+- A policy needs a unique `name`; renaming one deletes the old and creates a new policy.
+
+#### 9.3.4 Not set up yet
+
+Column masking (e.g. hide email addresses from analysts) and row filters are Ranger policy types too, but none are
+configured and their support in the StarRocks plugin has not been tested.
+
+### 9.4 Users and groups
 
 Users and groups come from Keycloak: CronJob `ranger-usersync` (every 15 min) mirrors users, groups and memberships
 into Ranger; the FE plugin reads memberships from Ranger's userstore. Adding a person to a Keycloak group gives SQL
 access within ~15 min (now: `kubectl -n ranger create job --from=cronjob/ranger-usersync usersync-now`). It never
 deletes Ranger users; leavers lose their memberships.
 
-### 9.4 Logins, audit and the Ranger UI
+### 9.5 Logins, audit and the Ranger UI
 
-- **SQL login (people):** Keycloak username + a Keycloak token as credential, over TLS ([SQL clients](#95-sql-clients)).
+- **SQL login (people):** Keycloak username + a Keycloak token as credential, over TLS ([SQL clients](#97-sql-clients)).
   `root` and `dbt` are native users (`authentication_chain = native,keycloak_jwt,keycloak`).
-- **Audit:** the plugin writes decisions as JSON lines to `/opt/starrocks/fe/log/ranger-audit/starrocks_ranger_audit.log`
-  in the FE pod (`"result":0` = denied).
+- **Audit:** the plugin writes every decision as a JSON line to
+  `/opt/starrocks/fe/log/ranger-audit/starrocks_ranger_audit.log` in the FE pod (`"result":0` = denied). Recent
+  denials: `kubectl -n starrocks exec starrocks-fe-0 -- grep '"result":0' /opt/starrocks/fe/log/ranger-audit/starrocks_ranger_audit.log | tail`.
+  Each line names the user, the resource and the access type that was missing.
 - **Ranger UI** (`/ranger`, admin network): break-glass `admin` only; look, don't edit: Git is the source of truth.
+  Useful to see the effective policies and the users/groups usersync brought in.
 - **Plugin account:** the FE downloads policies and the userstore as internal Ranger user `starrocks-plugin`
   (Vault `ranger/plugins`, kept in sync by `ranger-init`).
 
-### 9.5 SQL clients
+### 9.6 Polaris and Ranger
+
+Not connected; the build plan marks Ranger for Polaris as later. Polaris 1.8 has no Ranger plugin as far as we
+know, so it needs a spike (an authorizer hook in Polaris, and how people's identities would reach Polaris). It only
+matters once people or other engines use Polaris directly; while everything goes through StarRocks, Ranger already
+controls per-person access. Until then: keep Polaris credentials to services, and grant engine principals only the
+catalog roles they need (`polaris-bootstrap.py`).
+
+### 9.7 SQL clients
 
 DBeaver, mysql and Python connect as the person, with a Keycloak token.
 
-#### 9.5.1 Token watcher
+#### 9.7.1 Token watcher
 
 StarRocks checks the Keycloak token **when a connection opens**; an open connection keeps working after the token
 expires. Tokens are short-lived (5 minutes), so keep the token file fresh with the watcher:
@@ -583,7 +688,7 @@ session ends (realm idle/max limits, at most ~10 hours): then it exits with "Key
 again. Without `--watch` it writes one token (connect within 5 minutes). It needs `bash`, `curl`, `python3` (on
 Windows: WSL or Git Bash). `PEPPER_CA` is only needed if the root CA is not in the system trust store.
 
-#### 9.5.2 DBeaver
+#### 9.7.2 DBeaver
 
 Needs MySQL Connector/J **9.1+**: *Database → Driver Manager → MySQL → Libraries*, update to 9.x.
 
@@ -596,20 +701,20 @@ Needs MySQL Connector/J **9.1+**: *Database → Driver Manager → MySQL → Lib
 If the driver reports that `authentication_openid_connect_client` is not supported, it is older than 9.1; on 9.x add
 the driver property `authenticationPlugins` = `com.mysql.cj.protocol.a.authentication.AuthenticationOpenidConnect`.
 
-#### 9.5.3 mysql and Python
+#### 9.7.3 mysql and Python
 
 - **mysql 9.2+:** `mysql -h <host> -P 9030 -u <you> --ssl-mode=VERIFY_IDENTITY --ssl-ca=<root-ca.crt>
   --authentication-openid-connect-client-id-token-file=$HOME/.starrocks/token`.
 - **Python (mysql-connector-python 9.x):** `mysql.connector.connect(host=..., port=9030, user=..., ssl_ca=...,
   ssl_verify_identity=True, openid_token_file=...)`.
 
-#### 9.5.4 Querying the catalogs
+#### 9.7.4 Querying the catalogs
 
 DBeaver's tree shows StarRocks' default catalog only (`raw_ldz`); use full names for the others
 (`warehouse.rpt.<table>`, `` warehouse.`cube`.<table> ``) or `set catalog warehouse;`. What you can read depends on
-your group ([Who can read what](#91-who-can-read-what)).
+your group ([Who can read what](#92-who-can-read-what)).
 
-#### 9.5.5 SQL login problems
+#### 9.7.5 SQL login problems
 
 | Problem | Cause |
 |---|---|
@@ -759,8 +864,9 @@ to re-run), lands the marketing CSVs in `ldz/olist_marketing/*/load_date=<date>/
 - **Docs:** every README is generic (placeholders, never this installation's values) and is updated in the same PR
   as the change it describes. Headings are numbered by `scripts/md_toc.py`: add a heading **without** a number where
   it belongs, run `python3 scripts/md_toc.py`, commit. It renumbers the sections, rewrites the contents list, the
-  "↑ Contents" links and every link to a renumbered heading (also from the other READMEs). Link to a heading with
-  its anchor: lower case, punctuation dropped, spaces as `-` (`## 7.4 Rotate a secret` → `#74-rotate-a-secret`).
+  "↑ Contents" links and every link to a renumbered heading (also from the other READMEs). Link to a heading by
+  its title without the number (`[Rotate a secret](#74-rotate-a-secret)`: lower case, punctuation dropped, spaces as
+  `-`); the script turns it into the numbered anchor (`#74-rotate-a-secret`) and keeps it right when sections move.
 
 <sub>[↑ Contents](#contents)</sub>
 
@@ -811,7 +917,7 @@ to re-run), lands the marketing CSVs in `ldz/olist_marketing/*/load_date=<date>/
 |---|---|
 | StarRocks FE crash-loops after a Ranger config change | Parse error in `ranger-starrocks-*.xml` (e.g. `--` inside an XML comment) hides the whole plugin config ("Ranger URL is null"). Check `fe.log` on the FE log volume. |
 | `Access denied; you need ... privilege` in StarRocks | No policy matches: see the Ranger audit log, then the policy files. New group member: wait for `ranger-usersync` or run it now. |
-| SQL client: `authentication_openid_connect_client cannot be loaded` / "connection is insecure" | Token logins need a MySQL OpenID Connect client **and** TLS ([SQL clients](#95-sql-clients)). |
+| SQL client: `authentication_openid_connect_client cannot be loaded` / "connection is insecure" | Token logins need a MySQL OpenID Connect client **and** TLS ([SQL clients](#97-sql-clients)). |
 | `raw_ldz` filter/aggregation on a path column returns nothing | StarRocks 4.1.8 bug with `columns_from_path`; read `load_date` from the file (already done). |
 | Catalog secrets in FE logs | StarRocks 4.1.8 logs all catalog properties in plain text on `ALTER CATALOG` (and on journal replay): starrocks-init never alters catalogs; never do it by hand. Known limitations: `raw_ldz` view SQL (read-only `ldz-reader` key) is logged when views are created; `fe.audit.log` does not mask `iceberg.catalog.oauth2.credential` (once per catalog creation). Check: `scripts/check-fe-log-secrets.sh`. |
 | SQL TLS certificate renewed but clients see the old one | The FE reads its keystore at start: `kubectl -n starrocks delete pod starrocks-fe-0` (yearly). |
