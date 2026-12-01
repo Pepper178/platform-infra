@@ -62,8 +62,8 @@ if not props.get("has-user-setup"):
     call("POST", "/api/setup", {
         "token": props["setup-token"],
         "user": {"email": email, "password": password, "first_name": "Break-glass", "last_name": "Admin",
-                 "site_name": "Data platform"},
-        "prefs": {"site_name": "Data platform", "site_locale": "en", "allow_tracking": False},
+                 "site_name": os.environ["SITE_NAME"]},
+        "prefs": {"site_name": os.environ["SITE_NAME"], "site_locale": "en", "allow_tracking": False},
     })
     log("setup done (break-glass admin from Vault metabase/admin)")
 else:

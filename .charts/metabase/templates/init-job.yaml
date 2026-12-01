@@ -35,6 +35,7 @@ spec:
           env:
             - {name: MB_URL, value: "http://metabase.{{ .Release.Namespace }}.svc.cluster.local:3000"}
             - {name: STARROCKS_HOST, value: {{ required "init.starrocksHost is required" .Values.init.starrocksHost | quote }}}
+            - {name: SITE_NAME, value: {{ .Values.siteName | quote }}}
             - {name: LDAP_GROUPS_DN, value: {{ include "metabase.groupsDn" . | quote }}}
             - {name: GROUP_MAPPING, value: {{ .Values.ldap.groups | toJson | quote }}}
             - {name: DATABASES, value: {{ .Values.init.databases | toJson | quote }}}

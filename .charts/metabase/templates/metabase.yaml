@@ -21,6 +21,7 @@ spec:
           imagePullPolicy: {{ .Values.image.pullPolicy }}
           env:
             - {name: MB_SITE_URL, value: {{ required "siteUrl is required" .Values.siteUrl | quote }}}
+            - {name: MB_SITE_NAME, value: {{ .Values.siteName | quote }}}
             - {name: MB_JETTY_PORT, value: "3000"}
             - {name: JAVA_OPTS, value: {{ .Values.javaOpts | quote }}}
             - {name: MB_DB_TYPE, value: postgres}
