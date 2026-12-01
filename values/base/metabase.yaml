@@ -1,5 +1,6 @@
 # Metabase (in-house chart .charts/metabase). Keys: .charts/metabase/values.yaml.
 siteUrl: https://data-dev.pepper.io/metabase/      # Traefik strips /metabase (manifests/routing/metabase.yaml)
+siteName: Data Platform
 db:
   host: platform-pg-rw.platform-db
   name: metabase

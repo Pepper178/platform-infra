@@ -739,7 +739,7 @@ members of a platform group may log in. Files: in-house chart `.charts/metabase/
 `values/base|dev/metabase.yaml`, app `apps/dev/metabase.yaml`, route
 `manifests/routing/metabase.yaml`, secrets `manifests/secrets/metabase.yaml`.
 
-- **Settings in Git:** what the chart sets as `MB_*` variables (LDAP, site URL, database) is fixed; the admin UI
+- **Settings in Git:** what the chart sets as `MB_*` variables (LDAP, site URL, site name `siteName`, database) is fixed; the admin UI
   shows it read-only. Change it in the values, PR, merge (Metabase restarts).
 - **Groups:** `metabase-init` maps LDAP groups to Metabase groups (`ldap.groups` in `values/base/metabase.yaml`;
   `platform-admins` → Administrators). Metabase applies the mapping at each login, so a group change in LDAP
