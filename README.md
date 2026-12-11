@@ -324,8 +324,8 @@ base DNs for users and groups, the attribute names (AD: `sAMAccountName`, `membe
 groups `group` with `member`), LDAPS host and its CA certificate, and three groups (or existing ones) that map to
 `platform-admins`, `data-engineers`, `analysts`.
 
-1. **Vault:** store the company bind passwords: `scripts/vault-secret.sh set ldap/svc-keycloak password` (and
-   `svc-starrocks`, `svc-metabase`). Keep the paths, so nothing else changes.
+1. **Vault:** store the company bind passwords: `scripts/vault-secret.sh change ldap/svc-keycloak password --type`
+   (and `svc-starrocks`, `svc-metabase`). Keep the paths, so nothing else changes.
 2. **Keycloak** (realm file, `components`): `connectionUrl` (`ldaps://...`), `bindDn`, `usersDn`, `vendor`
    (`ad` for Active Directory), `usernameLDAPAttribute`/`rdnLDAPAttribute`/`uuidLDAPAttribute`
    (AD: `sAMAccountName`/`cn`/`objectGUID`), `userObjectClasses`, `customUserSearchFilter` (e.g. members of the
@@ -581,8 +581,7 @@ ExternalSecret that reads the path and prints who uses it and what to do next.
 | `scripts/vault-secret.sh get <path> [<field>]` | show the values (all fields, or one raw value: `... \| xclip -selection clipboard`) |
 | `scripts/vault-secret.sh fields <path>` | field names only |
 | `scripts/vault-secret.sh refs <path>` | who uses `platform/<path>`: ExternalSecrets, Secrets, workloads; what applies a change |
-| `scripts/vault-secret.sh rotate <path> <field> [--length N]` | new value by the field's catalog rule (length, suffix, Fernet key; not listed: 32 × A-Za-z0-9), synced to Kubernetes. Refuses fixed and typed fields. |
-| `scripts/vault-secret.sh set <path> <field>` | a value you type at a hidden prompt (or pipe on stdin); creates the path if new |
+| `scripts/vault-secret.sh change <path> <field> [--type] [--length N]` | new value, synced to Kubernetes. The catalog decides where it comes from: a `random`/`fernet` field is **generated** by its rule (`--length` overrides the length); any other field (`prompt`, fixed, not in the catalog) is **typed** at a hidden prompt, twice, or piped on stdin. `--type` types a value for a generated field (a password you choose). |
 
 `<path>` is relative to the mount, e.g. `db/airflow`, `keycloak/clients/argocd`. Break-glass paths (set once at a
 service's first start) are refused unless `FORCE=1` (see [Rotate a secret](#84-rotate-a-secret)).
@@ -621,12 +620,13 @@ Changing a value later is [Rotate a secret](#84-rotate-a-secret), not this.
 
 Rotation = put a new value in Vault, then make every consumer use it.
 
-1. `scripts/vault-secret.sh rotate <path> <field>` (or `set` for a value you were given). This writes the new value
-   (other fields of the path are kept), syncs every ExternalSecret that reads it, and lists the workloads using it.
+1. `scripts/vault-secret.sh change <path> <field>`: generates the new value, or asks you for it when it is one you
+   are given (a token, a break-glass password). It writes the field (other fields of the path are kept), syncs every
+   ExternalSecret that reads it, and lists the workloads using it.
 2. Do what the table below says for that secret: most programs read secrets only at start (restart them), some
    changes are applied by a sync of their ArgoCD app.
 
-Example: `scripts/vault-secret.sh rotate keycloak/usersync client_secret`, then re-sync `manifests-keycloak` (the
+Example: `scripts/vault-secret.sh change keycloak/usersync client_secret`, then re-sync `manifests-keycloak` (the
 next `ranger-usersync` run uses the new secret).
 
 | Secret | What applies it | What you do |
@@ -642,7 +642,7 @@ next `ranger-usersync` run uses the new secret).
 | StarRocks `starrocks/metabase` | starrocks-init sets it; metabase-init updates Metabase's connections | re-sync `manifests-starrocks`, then `metabase` |
 | Metabase `metabase/core` (encryption key) | encrypts stored connection details | only with Metabase's `rotate-encryption-key` command (Metabase docs); `FORCE=1` |
 | GHCR pull token `github/ghcr-pull` | ESO refreshes the namespaces' pull Secrets | node credentials: `make -C bootstrap registry RESTART_K3S=1` |
-| **Set once at first start** (break-glass): Keycloak `keycloak/admin`, Ranger `ranger/admin`, StarRocks `starrocks/root`, Silo `silo/root` | nothing: the service keeps its own copy after the first start | **change it in the service first** (admin console / `SET PASSWORD` / ...), **then** write the same value to Vault |
+| **Set once at first start** (break-glass): Keycloak `keycloak/admin`, Ranger `ranger/admin`, StarRocks `starrocks/root`, Silo `silo/root` | nothing: the service keeps its own copy after the first start | **change it in the service first** (admin console / `SET PASSWORD` / ...), **then** store the same value: `FORCE=1 scripts/vault-secret.sh change <path> <field>` (always asks for it) |
 | Vault unseal key / root token | not stored in Vault | `vault operator rekey` / new root token; update `bootstrap/.vault-keys.json` and its backup |
 
 Re-sync an app: `kubectl -n argocd exec argocd-application-controller-0 -- argocd app sync argocd/<app> --core --async`.

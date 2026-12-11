@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # make vault-init: initialise + unseal Vault, write every platform secret and the access policies. Idempotent.
 #  - What to create and who may read it: bootstrap/secrets.yaml (the secret catalog). Add a secret there.
-#  - Never overwrites an existing secret. Rotate or set one: scripts/vault-secret.sh (README "Secrets (Vault)").
+#  - Never overwrites an existing secret. Change one: scripts/vault-secret.sh change (README "Secrets (Vault)").
 #  - Never prints secret values. Values reach Vault over `kubectl exec` stdin, never argv.
 #  - Unseal key + root token go to bootstrap/.vault-keys.json (gitignored). Back it up.
 # Interactive prompts (catalog fields with `prompt`, e.g. the GHCR read token) are skipped with a warning when stdin

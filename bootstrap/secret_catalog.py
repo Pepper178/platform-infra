@@ -6,6 +6,7 @@
   secret_catalog.py to-create                    "<path> auto|prompt" for every path vault-init creates
   secret_catalog.py value <path>                 JSON for a new path (prompts on the terminal for `prompt` fields)
   secret_catalog.py policies                     "<namespace> <path pattern>" for every Vault policy rule
+  secret_catalog.py source <path> <field>        "generate" (random/fernet in the catalog) or "type" (anything else)
   secret_catalog.py generate <path> <field> [N]  a new value by the field's rule (random of N chars if not listed)
   secret_catalog.py listed <path>                exit 0 if the path is in the catalog
 
@@ -217,6 +218,9 @@ def main(argv):
         for ns, pats in policies(cat).items():
             for p in pats:
                 print(ns, p)
+    elif cmd == "source" and len(args) == 2:
+        spec = ((cat.get(args[0]) or {}).get("fields") or {}).get(args[1])
+        print("generate" if isinstance(spec, dict) and ("random" in spec or "fernet" in spec) else "type")
     elif cmd == "generate" and len(args) in (2, 3):
         path, field = args[0], args[1]
         length = int(args[2]) if len(args) == 3 else None
@@ -224,9 +228,9 @@ def main(argv):
         if spec is None:
             spec = {"random": 32}   # not listed: plain random value
         elif isinstance(spec, str):
-            die(f"platform/{path} {field} is a fixed value in the catalog ({spec!r}); use set to change it", 2)
+            die(f"platform/{path} {field} is a fixed value in the catalog ({spec!r}); type it (change --type)", 2)
         elif "prompt" in spec:
-            die(f"platform/{path} {field} is typed by a person; use set", 2)
+            die(f"platform/{path} {field} is typed by a person (change asks for it)", 2)
         if length is not None and not 16 <= length <= 128:
             die("length must be from 16 to 128", 2)
         sys.stdout.write(generated(spec, length))
