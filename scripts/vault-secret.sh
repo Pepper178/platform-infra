@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # vault-secret.sh: change one field of a platform secret in Vault, safely, and push it to Kubernetes.
 #
-#   scripts/vault-secret.sh rotate <path> <field> [--length N]   new random value (default 32 chars, A-Za-z0-9)
+#   scripts/vault-secret.sh rotate <path> <field> [--length N]   new value by the catalog rule (else 32 chars A-Za-z0-9)
 #   scripts/vault-secret.sh set    <path> <field>                value typed at a hidden prompt (or piped on stdin)
 #   scripts/vault-secret.sh refs   <path>                        who uses it (ExternalSecrets, Secrets, workloads)
 #   scripts/vault-secret.sh fields <path>                        field names only (no values)
@@ -9,6 +9,8 @@
 #
 #   <path> is relative to the KV mount "platform", e.g. db/airflow, keycloak/clients/argocd, foo/api.
 #
+# rotate follows the field's rule in bootstrap/secrets.yaml (length, suffix, Fernet key); --length overrides the
+# length. A new secret is added to that catalog, not here (README "Add a secret").
 # What it does: writes the field (other fields of the path are kept; a new path is created by `set`), force-syncs
 # every ExternalSecret that reads the path, waits until they are synced, then prints which workloads use the
 # resulting Secrets and what else applies the change (see platform-infra README, "Rotate a secret").
@@ -21,13 +23,15 @@ export KUBECONFIG="${KUBECONFIG:-/etc/rancher/k3s/k3s.yaml}"
 VNS=vault VPOD=vault-0 MOUNT=platform
 die() { echo "vault-secret: ERROR: $*" >&2; exit 1; }
 log() { echo "vault-secret: $*"; }
-for t in kubectl jq python3 openssl; do command -v "$t" >/dev/null || die "$t not found"; done
+for t in kubectl jq python3; do command -v "$t" >/dev/null || die "$t not found"; done
 
 usage() { sed -n '2,10p' "$0" | sed 's/^# \{0,1\}//'; exit 2; }
 [[ $# -ge 2 ]] || usage
-CMD="$1" SPATH="${2#platform/}" FIELD="${3:-}" LEN=32
+CMD="$1" SPATH="${2#platform/}" FIELD="${3:-}" LEN=""
+CATALOG="$HERE/../bootstrap/secret_catalog.py"
 shift 2; [[ $# -gt 0 ]] && shift
 while [[ $# -gt 0 ]]; do case "$1" in --length) LEN="$2"; shift 2 ;; *) usage ;; esac; done
+[[ -z "$LEN" || "$LEN" =~ ^[0-9]+$ ]] || die "--length must be a number"
 [[ "$SPATH" =~ ^[a-z0-9_-]+(/[a-z0-9_.-]+)+$ ]] || die "path must look like area/name (got '$SPATH')"
 [[ -z "$FIELD" || "$FIELD" =~ ^[A-Za-z0-9_.-]+$ ]] || die "field must be a plain name (got '$FIELD')"
 
@@ -138,7 +142,8 @@ case "$CMD" in
     fi
     if [[ "$CMD" == rotate ]]; then
       path_exists && field_exists || die "platform/$SPATH has no field '$FIELD' (rotate changes existing fields; use set to add one)"
-      verb="$(openssl rand -base64 96 | tr -dc 'A-Za-z0-9' | head -c "$LEN" | write_field)"
+      v1="$(python3 "$CATALOG" generate "$SPATH" "$FIELD" $LEN)" || exit 1   # $LEN unquoted: empty = catalog length
+      verb="$(printf '%s' "$v1" | write_field)"; unset v1
     else
       if [[ -t 0 ]]; then
         read -r -s -p "value for platform/$SPATH ($FIELD), input hidden: " v1; echo
@@ -150,6 +155,7 @@ case "$CMD" in
       fi
     fi
     log "platform/$SPATH field '$FIELD' written (vault kv $verb)"
+    python3 "$CATALOG" listed "$SPATH" || log "NOTE: platform/$SPATH is not in bootstrap/secrets.yaml: add it there (README \"Add a secret\") so a new installation has it."
     sync_all
     echo; echo "Uses:"; show_refs; echo; echo "Next:"; advice ;;
   *) usage ;;
