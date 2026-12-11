@@ -5,6 +5,8 @@ everything running in the cluster is declared here. Companion repos (same GitHub
 
 - **platform-images**: every container image, built and pushed to GHCR. The cluster pulls only from there.
 - **platform-dags**: Airflow DAGs and dbt projects.
+- **platform-compose**: the lightweight Docker Compose edition of this platform (same images and names, git-syncs the
+  same DAGs; no Kubernetes, Vault, SSO or Ranger). For laptops, demos and DAG development.
 
 How to read this guide: [Architecture](#1-architecture) explains what runs and who gets in;
 [Installation-specific values](#3-installation-specific-values) explains the placeholders (`<host>`, `<org>`, ...) used
@@ -670,6 +672,7 @@ start), lldap `ldap/admin` (administers the directory; `scripts/ldap-user.sh` us
 | DAGs and dbt models | platform-dags; Airflow git-syncs its branch `deploy/dev` (main + dbt manifest, written by its CI). |
 | Airflow pools | `manifests/airflow/airflow-pools-configmap.yaml` (`pools.json`); the `airflow-pools` PostSync Job imports it on every change. |
 | Backups, restore | [Backups and restore](#11-backups-and-restore). |
+| Anything platform-compose copies | platform-compose has compose editions of the init logic and data definitions: Airflow pools (`config/airflow/pools.json`), `samples/olist/schema.sql`, Silo buckets and policies, Polaris catalog and namespaces, StarRocks catalogs and `raw_ldz` views (`config/*/`), `seed-samples.sh`. Change both repos, or note why not. Each copied file names its original in its header. |
 
 ### 9.2 Keycloak realm
 
