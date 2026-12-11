@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
-# make vault-init: initialise + unseal Vault and write every platform secret. Idempotent.
+# make vault-init: initialise + unseal Vault, write every platform secret and the access policies. Idempotent.
+#  - What to create and who may read it: bootstrap/secrets.yaml (the secret catalog). Add a secret there.
 #  - Never overwrites an existing secret. Rotate or set one: scripts/vault-secret.sh (README "Secrets (Vault)").
 #  - Never prints secret values. Values reach Vault over `kubectl exec` stdin, never argv.
 #  - Unseal key + root token go to bootstrap/.vault-keys.json (gitignored). Back it up.
-# Interactive prompts (skipped with a warning when stdin is not a terminal):
-#  - GHCR read token (classic PAT, scope read:packages only) -> platform/github/ghcr-pull
-# Generated automatically:
-#  - git-sync deploy key for platform-dags (read-only, added via gh) -> platform/airflow/git-sync
+# Interactive prompts (catalog fields with `prompt`, e.g. the GHCR read token) are skipped with a warning when stdin
+# is not a terminal. Written here, not from the catalog: the root CA (bootstrap/ca/) and the platform-dags git-sync
+# deploy key (created and registered with gh).
 set -euo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 KEYS="$HERE/.vault-keys.json"
@@ -15,12 +15,14 @@ CA_KEY="$HERE/ca/pepper-root-ca.key"
 GH_OWNER="${GH_OWNER:-Pepper178}"
 DAGS_REPO="$GH_OWNER/platform-dags"
 GIT_SYNC_KEY_TITLE="airflow-git-sync-dev (read-only)"
+CATALOG="$HERE/secret_catalog.py"
+export GH_OWNER
 VNS=vault
 VPOD=vault-0
 
 log() { echo "vault-init: $*"; }
 die() { echo "vault-init: ERROR: $*" >&2; exit 1; }
-for t in kubectl jq python3 openssl ssh-keygen; do command -v "$t" >/dev/null || die "$t not found"; done
+for t in kubectl jq python3 ssh-keygen; do command -v "$t" >/dev/null || die "$t not found"; done
 
 # ---------------------------------------------------------------- helpers
 vexec() { kubectl exec -i -n "$VNS" "$VPOD" -- "$@"; }
@@ -31,11 +33,12 @@ vstatus() { vexec vault status -format=json 2>/dev/null || true; }
 kv_exists() { printf 'vault kv metadata get -mount=platform %s >/dev/null 2>&1\n' "$1" | vsh 2>/dev/null; }
 
 # kv_put_new <path> <json-on-stdin>: write only if the path does not exist yet.
-kv_put_new() {
+kv_put_new() { if kv_exists "$1"; then log "keep    platform/$1"; cat >/dev/null; else kv_put "$1"; fi; }
+# kv_put <path> <json-on-stdin>: write unconditionally (callers check kv_exists first).
+kv_put() {
   local path="$1" json
   json="$(cat)"
   [[ -n "$json" ]] || die "no data for platform/$path"
-  if kv_exists "$path"; then log "keep    platform/$path"; return; fi
   printf "vault kv put -mount=platform %s - >/dev/null <<'__JSON__'\n%s\n__JSON__\n" "$path" "$json" | vsh
   log "created platform/$path"
 }
@@ -46,8 +49,8 @@ j() { python3 -c 'import json,os,sys; print(json.dumps({k: os.environ[v] for k,v
 # slurp VAR FILE: VAR = file content with its trailing newline kept. Never wrap it in "$(...)":
 # command substitution strips trailing newlines, and OpenSSH keys need theirs.
 slurp()  { local v; v="$(cat "$2"; printf x)"; printf -v "$1" '%s' "${v%x}"; }
-pw()     { openssl rand -base64 64 | tr -dc 'A-Za-z0-9' | head -c "${1:-32}"; }
-fernet() { openssl rand -base64 32 | tr '+/' '-_'; }
+
+python3 "$CATALOG" check >/dev/null
 
 # ---------------------------------------------------------------- 1. init + unseal
 log "waiting for pod $VNS/$VPOD"
@@ -72,45 +75,18 @@ printf '%s\n' \
   'vault write auth/kubernetes/config kubernetes_host=https://kubernetes.default.svc >/dev/null' | vsh
 log "kv-v2 at platform/, kubernetes auth configured"
 
-# ---------------------------------------------------------------- 3. generated secrets
-for db in airflow polaris ranger keycloak raw_reader lldap metabase; do
-  U="$db" P="$(pw)" j username=U password=P | kv_put_new "db/$db"
-done
-
-U=silo-root P="$(pw 40)" j username=U password=P | kv_put_new silo/root
-for u in polaris starrocks ldz-reader ldz-writer airflow pg-backup vault-backup; do
-  A="$u" S="$(pw 40)" j access_key=A secret_key=S | kv_put_new "silo/$u"
-done
-
-I=root S="$(pw 40)" j client_id=I client_secret=S | kv_put_new polaris/root
-
-P="$(pw)" j password=P | kv_put_new starrocks/root
-U=dbt P="$(pw)" j username=U password=P | kv_put_new starrocks/dbt
-U=metabase P="$(pw)" j username=U password=P | kv_put_new starrocks/metabase   # Metabase -> StarRocks (read cube, rpt)
-
-F="$(fernet)" A="$(pw 48)" J="$(pw 48)" j fernet_key=F api_secret_key=A jwt_secret=J | kv_put_new airflow/core
-
-A="$(pw 24)1a" U="$(pw 24)1a" T="$(pw 24)1a" K="$(pw 24)1a" \
-  j admin_password=A rangerusersync_password=U rangertagsync_password=T keyadmin_password=K | kv_put_new ranger/admin
-U=starrocks-plugin P="$(pw 24)1a" j username=U password=P | kv_put_new ranger/plugins
-
-U=admin P="$(pw)" j username=U password=P | kv_put_new keycloak/admin
-for c in argocd airflow polaris ranger silo vault; do
-  I="$c" S="$(pw 40)" j client_id=I client_secret=S | kv_put_new "keycloak/clients/$c"
-done
-I=ranger-usersync S="$(pw 40)" j client_id=I client_secret=S | kv_put_new keycloak/usersync
-
-# LDAP directory (lldap): its admin (break-glass, read by lldap at its first start), the JWT secret and key seed
-# of its web UI/API, and one bind account per consumer (ldap-init creates them in lldap with these passwords).
-U=admin P="$(pw)" J="$(pw 48)" K="$(pw 48)" j username=U password=P jwt_secret=J key_seed=K | kv_put_new ldap/admin
-for c in keycloak starrocks metabase; do
-  U="svc-$c" P="$(pw)" j username=U password=P | kv_put_new "ldap/svc-$c"
-done
-
-# Metabase: break-glass local admin (created by metabase-init at the first start) and the key that encrypts the
-# database connection details Metabase stores.
-E=metabase-admin@platform.invalid P="$(pw)" j email=E password=P | kv_put_new metabase/admin
-K="$(pw 48)" j encryption_key=K | kv_put_new metabase/core
+# ---------------------------------------------------------------- 3. secrets from the catalog
+# Every bootstrap/secrets.yaml path with fields: random values generated, `prompt` fields typed at the terminal.
+# The list comes in on fd 3, so stdin stays the terminal for the prompts.
+while read -r path kind <&3; do
+  if kv_exists "$path"; then log "keep    platform/$path"; continue; fi
+  if [[ "$kind" == prompt && ! -t 0 ]]; then
+    log "WARN    platform/$path missing; it needs typed values and this is not a terminal. Re-run 'make vault-init' in a terminal."
+    continue
+  fi
+  json="$(python3 "$CATALOG" value "$path")"
+  printf '%s' "$json" | kv_put "$path"; unset json
+done 3< <(python3 "$CATALOG" to-create)
 
 # ---------------------------------------------------------------- 4. root CA
 if kv_exists pki/root-ca; then log "keep    platform/pki/root-ca"; else
@@ -133,42 +109,13 @@ if kv_exists airflow/git-sync; then log "keep    platform/airflow/git-sync"; els
   KH="$KH" K="$K" j gitSshKey=K known_hosts=KH | kv_put_new airflow/git-sync
 fi
 
-# ---------------------------------------------------------------- 6. GHCR pull token (prompt)
-if kv_exists github/ghcr-pull; then log "keep    platform/github/ghcr-pull"
-elif [[ -t 0 ]]; then
-  echo
-  echo "GHCR pull token: a classic GitHub PAT with ONLY the read:packages scope"
-  echo "  (github.com -> Settings -> Developer settings -> Personal access tokens -> Tokens (classic))"
-  read -r -p "  GitHub username [$GH_OWNER]: " GHU; GHU="${GHU:-$GH_OWNER}"
-  read -r -s -p "  token (input hidden): " GHT; echo
-  [[ -n "$GHT" ]] || die "empty token"
-  U="$GHU" T="$GHT" j username=U token=T | kv_put_new github/ghcr-pull
-  unset GHT
-else
-  log "WARN    platform/github/ghcr-pull missing; not a terminal, so not prompting. Re-run 'make vault-init' in a terminal."
-fi
-
-# ---------------------------------------------------------------- 7. policies + kubernetes roles
-# Each namespace reads platform/<ns>/* plus the shared paths below, plus the GHCR pull secret.
-declare -A SHARED=(
-  [platform-db]="db/* silo/pg-backup"  # silo/pg-backup: pg-dump-nightly writes to s3://backups
-  [airflow]="db/airflow starrocks/dbt silo/airflow keycloak/clients/airflow"
-  [polaris]="db/polaris silo/polaris keycloak/clients/polaris"
-  [starrocks]="polaris/starrocks silo/starrocks silo/ldz-reader db/raw_reader ranger/plugins ldap/svc-starrocks"
-  [ranger]="db/ranger keycloak/clients/ranger keycloak/usersync"
-  [keycloak]="db/keycloak ldap/svc-keycloak"
-  [storage]="silo/* keycloak/clients/silo"
-  [vault]="silo/vault-backup"          # vault-snapshot-nightly uploads to s3://backups/vault
-  [argocd]="keycloak/clients/argocd"
-  [cert-manager]="pki/root-ca"
-  [ldap]="db/lldap"                     # plus ldap/* (own area): admin and the bind accounts it creates
-  [metabase]="db/metabase starrocks/metabase ldap/svc-metabase"
-)
-for ns in "${!SHARED[@]}"; do
+# ---------------------------------------------------------------- 6. policies + kubernetes roles
+# One policy + role per namespace, from the catalog `readers`: platform/<ns>/* plus every path listing <ns> (or "*").
+declare -A POLICY=()
+while read -r ns p; do POLICY[$ns]+="$p "; done < <(python3 "$CATALOG" policies)
+for ns in "${!POLICY[@]}"; do
   {
-    printf 'path "platform/data/%s/*" { capabilities = ["read"] }\n' "$ns"
-    printf 'path "platform/data/github/ghcr-pull" { capabilities = ["read"] }\n'
-    for p in ${SHARED[$ns]}; do printf 'path "platform/data/%s" { capabilities = ["read"] }\n' "$p"; done
+    for p in ${POLICY[$ns]}; do printf 'path "platform/data/%s" { capabilities = ["read"] }\n' "$p"; done
   } > "/dev/shm/vault-policy-$ns.hcl"
   { printf "vault policy write %s - >/dev/null <<'__HCL__'\n" "$ns"; cat "/dev/shm/vault-policy-$ns.hcl"; printf '__HCL__\n'
     printf 'vault write auth/kubernetes/role/%s bound_service_account_names=vault-auth bound_service_account_namespaces=%s policies=%s audience=vault ttl=1h >/dev/null\n' "$ns" "$ns" "$ns"

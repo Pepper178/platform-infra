@@ -345,10 +345,11 @@ groups `group` with `member`), LDAPS host and its CA certificate, and three grou
    *User federation* → `ldap` → *Remove imported* (after the switch), then *Sync all users*. User names may differ
    from the lldap ones: check `scripts/ldap-user.sh list` against the company names; StarRocks SQL user names
    follow the new ones, Metabase creates new users (move their saved questions to the new account in Metabase).
-6. **Remove lldap:** `apps/dev/lldap.yaml`, `.charts/lldap/`, `values/*/lldap.yaml`, its `charts.lock.yaml` entry, the `ldap` row in `vault-init.sh`
-   `SHARED` and its secrets (`manifests/secrets/ldap.yaml`), the `ldap` entry in the `platform-db` NetworkPolicy
-   and in `pg-dump-nightly`, database `lldap` (after a final backup), `scripts/ldap-user.sh` (people are managed in
-   the company's tools from then on). Keep `ldap/svc-*` in Vault (now the company bind passwords).
+6. **Remove lldap:** `apps/dev/lldap.yaml`, `.charts/lldap/`, `values/*/lldap.yaml`, its `charts.lock.yaml` entry,
+   its secrets (`manifests/secrets/ldap.yaml`), the entries `db/lldap` and `ldap/admin` in `bootstrap/secrets.yaml`,
+   the `ldap` entry in the `platform-db` NetworkPolicy and in `pg-dump-nightly`, database `lldap` (after a final
+   backup), `scripts/ldap-user.sh` (people are managed in the company's tools from then on). Keep `ldap/svc-*` in Vault
+   (now the company bind passwords) and in the catalog as `{prompt: ...}` fields, so a new installation asks for them.
 7. Test with one person of each group: ArgoCD, Airflow, Silo, SQL, Metabase ([How each service checks a person](#22-how-each-service-checks-a-person)).
 
 Do it in one maintenance window: between steps 2 and 5 people may not be able to log in.
@@ -544,22 +545,30 @@ pods as a normal Kubernetes Secret.
 ### 8.1 How it fits together
 
 ```
-bootstrap/vault-init.sh          Vault (KV v2, mount "platform")         External Secrets (per namespace)      pod
-generates the value once  ──►    platform/db/airflow               ──►   ExternalSecret "airflow-metadata" ──► env / file
-                                   {username, password}                  writes Secret "airflow-metadata"
-                                 Vault policy "airflow" decides which
-                                 paths namespace airflow may read
+bootstrap/secrets.yaml (catalog)  Vault (KV v2, mount "platform")         External Secrets (per namespace)      pod
+  + make vault-init               platform/db/airflow               ──►   ExternalSecret "airflow-metadata" ──► env / file
+creates the value once     ──►      {username, password}                  writes Secret "airflow-metadata"
+                                  Vault policy "airflow" decides which
+                                  paths namespace airflow may read
 ```
 
 - **A Vault path** (`platform/<area>/<name>`) holds one or more fields, e.g. `platform/db/airflow` has `username` and
-  `password`. Areas: `db`, `silo`, `polaris`, `starrocks`, `airflow`, `ranger`, `keycloak`, `pki`, `github`.
+  `password`. Areas: `db`, `silo`, `polaris`, `starrocks`, `airflow`, `ranger`, `keycloak`, `ldap`, `metabase`, `pki`,
+  `github`.
+- **The catalog** [`bootstrap/secrets.yaml`](bootstrap/secrets.yaml) lists every path: its fields, where each value
+  comes from (random, fixed text, typed by a person) and which namespaces may read it. Names only, never values.
 - **Pods never talk to Vault.** In each namespace a `SecretStore vault` logs in to Vault with that namespace's
   ServiceAccount (`vault-auth`, Vault role = namespace name). An **`ExternalSecret`** (in Git, no values) says
   "copy field X of path Y into Secret Z, key K" and refreshes it on its `refreshInterval`.
-- **Access control:** the Vault policy of a namespace allows `platform/<namespace>/*` plus the shared paths listed for
-  it in `bootstrap/vault-init.sh` (`SHARED=...`). A namespace cannot read another namespace's secrets.
-- **Generation:** `make vault-init` creates every value that does not exist yet (random passwords, keys) and never
-  changes an existing one. That is why it is safe to re-run.
+- **Access control:** the Vault policy of a namespace allows `platform/<namespace>/*` plus every catalog path that lists
+  the namespace in `readers`. A namespace cannot read another namespace's secrets.
+- **Generation:** `make vault-init` creates every catalog path that does not exist yet (random values generated,
+  `prompt` values asked at the terminal) and never changes an existing one. That is why it is safe to re-run. Two
+  values are written by code instead: the root CA (from `bootstrap/ca/`) and the platform-dags git-sync deploy key
+  (created and registered with `gh`).
+- **CI** (`infra-pr`) checks that every ExternalSecret reads a path and field listed in the catalog, from a namespace
+  allowed to read it: `python3 bootstrap/secret_catalog.py check .rendered` after `scripts/render-charts.sh` and
+  `scripts/render-manifests.sh`.
 
 ### 8.2 The vault-secret.sh helper
 
@@ -572,7 +581,7 @@ ExternalSecret that reads the path and prints who uses it and what to do next.
 | `scripts/vault-secret.sh get <path> [<field>]` | show the values (all fields, or one raw value: `... \| xclip -selection clipboard`) |
 | `scripts/vault-secret.sh fields <path>` | field names only |
 | `scripts/vault-secret.sh refs <path>` | who uses `platform/<path>`: ExternalSecrets, Secrets, workloads; what applies a change |
-| `scripts/vault-secret.sh rotate <path> <field> [--length N]` | new random value (A-Za-z0-9, default 32), synced to Kubernetes |
+| `scripts/vault-secret.sh rotate <path> <field> [--length N]` | new value by the field's catalog rule (length, suffix, Fernet key; not listed: 32 × A-Za-z0-9), synced to Kubernetes. Refuses fixed and typed fields. |
 | `scripts/vault-secret.sh set <path> <field>` | a value you type at a hidden prompt (or pipe on stdin); creates the path if new |
 
 `<path>` is relative to the mount, e.g. `db/airflow`, `keycloak/clients/argocd`. Break-glass paths (set once at a
@@ -585,25 +594,28 @@ bootstrap/.vault-keys.json>`, then e.g. `vault kv get -mount=platform db/airflow
 
 ### 8.3 Add a secret
 
-Example: a new service `foo` (namespace `foo`) needs an API key.
+Example: a new service `foo` (namespace `foo`) needs a random password, and an API key a vendor gave you. **Every
+secret is added the same way, whether it is generated or given to you:**
 
-`bootstrap/vault-init.sh` has two parts that matter here: its section *3. generated secrets* **creates values**,
-`declare -A SHARED=(...)` (its section 7) only says **which namespace may read which extra paths**.
-
-1. **Create the value.**
-   - Random (a password, a key): add one line to section 3 of `vault-init.sh`, next to the similar ones, e.g.
-     `K="$(pw 40)" j api_key=K | kv_put_new foo/api`
-     (`pw 40` = 40 random characters, `j api_key=K` = the JSON `{"api_key": <value of K>}`, `kv_put_new` = write it
-     to `platform/foo/api` only if that path does not exist yet). New installations then get it automatically.
-   - Given to you (a vendor token): `scripts/vault-secret.sh set foo/api api_key` and type it at the prompt. Note the
-     path in the service's README: `vault-init` cannot generate it on a new installation.
-2. **Allow access.** Paths under `platform/foo/*` are readable by namespace `foo` automatically: nothing to do. If
-   another namespace needs it (e.g. `airflow` reads `foo/api`), append the path to that namespace's line in
-   `SHARED=(...)`: `[airflow]="db/airflow ... foo/api"`.
-3. **Apply:** `make -C bootstrap vault-init` (creates what's missing, rewrites the policies, changes nothing else).
-4. **Deliver it:** in `manifests/secrets/foo.yaml` add an `ExternalSecret` (copy one from another file):
+1. **List it in the catalog** [`bootstrap/secrets.yaml`](bootstrap/secrets.yaml) (the format is at the top of the file):
+   ```yaml
+   foo/db:  {fields: {username: foo, password: {random: 32}}}              # generated
+   foo/api:                                                                # given to you
+     help: "Vendor API key: foo.example.com -> Settings -> API keys"
+     fields: {api_key: {prompt: "API key"}}
+     readers: [airflow]                                                    # other namespaces that read it
+   ```
+   Paths under `platform/foo/*` are readable by namespace `foo` automatically; `readers` lists only the others.
+   Check: `python3 bootstrap/secret_catalog.py check`.
+2. **Create it:** `make -C bootstrap vault-init` in a terminal. It generates the random values, asks you for the
+   `prompt` ones (input hidden), rewrites the policies and changes nothing that exists. A new installation does the
+   same, so nothing is forgotten.
+3. **Deliver it:** in `manifests/secrets/foo.yaml` add an `ExternalSecret` (copy one from another file):
    `remoteRef: {key: foo/api, property: api_key}` → Secret `foo-api`, key `api_key`. Reference that Secret in the
-   chart values (`valueFrom.secretKeyRef` / `existingSecret`). PR, merge. Check: `scripts/vault-secret.sh refs foo/api`.
+   chart values (`valueFrom.secretKeyRef` / `existingSecret`). PR (CI checks it against the catalog), merge. Check:
+   `scripts/vault-secret.sh refs foo/api`.
+
+Changing a value later is [Rotate a secret](#84-rotate-a-secret), not this.
 
 ### 8.4 Rotate a secret
 
@@ -705,8 +717,8 @@ The file name carries the realm's name.
 
 PR → merge → ArgoCD applies it.
 
-- **New service with SSO:** add a client (copy a similar one); its secret: a line in `bootstrap/vault-init.sh`
-  (`keycloak/clients/<name>`), `make vault-init`, and the env key in the `keycloak-client-secrets` ExternalSecret.
+- **New service with SSO:** add a client (copy a similar one); its secret: an entry `keycloak/clients/<name>` in
+  `bootstrap/secrets.yaml` (copy a similar one; `readers: [<ns>]` for the service's namespace), `make vault-init`, and the env key in the `keycloak-client-secrets` ExternalSecret.
 - **Change what a group gets in a service:** the group's `clientRoles` / `attributes`.
 - **New group:** add it here, then grant it access in each service (Ranger policies, ArgoCD RBAC, Airflow roles).
 
@@ -728,8 +740,8 @@ separate set of users, groups and clients.
 
 1. Copy the file to `realm-<new>.yaml`, set `realm: <new>`, keep only the groups and clients it needs (the file is
    the truth: what stays is what exists).
-2. Give its clients **their own secrets**: new env names (`$(env:<NEW>_<CLIENT>_CLIENT_SECRET)`), new Vault paths in
-   `vault-init.sh` (e.g. `keycloak/clients/<new>-<client>`), the env keys in the `keycloak-client-secrets`
+2. Give its clients **their own secrets**: new env names (`$(env:<NEW>_<CLIENT>_CLIENT_SECRET)`), new catalog entries in
+   `bootstrap/secrets.yaml` (e.g. `keycloak/clients/<new>-<client>`), the env keys in the `keycloak-client-secrets`
    ExternalSecret, then `make vault-init`. Never reuse another realm's secret.
 3. Add the file to the ConfigMap in `kustomization.yaml` (`files: [realm-<realm>.yaml, realm-<new>.yaml]`); the Job
    needs no change.

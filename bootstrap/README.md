@@ -39,7 +39,7 @@ procedure is in [Building the platform](../README.md#6-building-the-platform).
 | `make ca` | Creates the root CA in `bootstrap/ca/` (gitignored). Never overwrites an existing CA. | |
 | `make argocd` | Installs ArgoCD from `.charts/argo-cd` and a read-only deploy key for platform-infra (once). | needs `gh` |
 | `make root` | Applies the app-of-apps (`apps/dev/root.yaml`). | |
-| `make vault-init` | Initialises/unseals Vault, generates every secret, policies and roles, the platform-dags git-sync deploy key. Idempotent. | prompts for the GHCR read token; writes `.vault-keys.json` |
+| `make vault-init` | Initialises/unseals Vault, creates every secret listed in [`secrets.yaml`](secrets.yaml) (the catalog), the policies and roles from its `readers`, the platform-dags git-sync deploy key. Idempotent. | prompts for the catalog's `prompt` fields (the GHCR read token); writes `.vault-keys.json` |
 | `make vault-unseal` | Unseals Vault from `.vault-keys.json` and lifts the cordon left by `make stop`. **After every reboot** (or use `make start`). | |
 | `make stop` | Stops the whole platform cleanly, data kept: Vault snapshot, drain (every pod stops with its grace period), stop k3s. Asks first. ([Stop, start and reboot](../README.md#64-stop-start-and-reboot)) | sudo; `YES=1`, `NO_BACKUP=1` |
 | `make start` | After `make stop` or a reboot: starts k3s, uncordons the node, unseals Vault, waits until all apps are Healthy. | sudo; `WAIT_MINUTES=30` |
