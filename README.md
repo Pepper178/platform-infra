@@ -1148,6 +1148,8 @@ to re-run), lands the marketing CSVs in `ldz/olist_marketing/*/load_date=<date>/
 | Pods crash-loop on liveness right after a reboot | Cold start: every service starts at once. Give the probe more time (`initialDelaySeconds`, `failureThreshold`), as done for Polaris. |
 | `ImagePullBackOff` with `lookup ghcr.io: Try again` | Transient DNS on the node; kubelet retries by itself. Persistent: check the node's DNS and `make registry`. |
 | `/silo` blank page | Use `/silo/` (Traefik redirects); the console only works with the trailing slash. |
+| Job `silo-access`: `the service account access key is taken by another user` | Silo still has a built-in user of that name (data from before LDAP login, or a restored volume). It no longer works anyway: `mc admin user remove <alias> <name>` as Silo root; the Job then creates the access key with the secret from Vault. |
+| A nightly Job (`vault-snapshot-nightly`, `pg-dump-nightly`) does not run any more, an old run stays active | Its pod got stuck in a node restart and `concurrencyPolicy: Forbid` blocks new runs. `kubectl -n <ns> delete job <old run>`. Jobs now have `activeDeadlineSeconds`, so new ones end by themselves. |
 | Admin route returns 403 | Your source address is outside `<admin-cidr>`; on the node itself, `<host>` must resolve to `<node-ip>`, not `127.0.0.1`. |
 
 ### 14.4 Airflow

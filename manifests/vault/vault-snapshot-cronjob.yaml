@@ -23,6 +23,7 @@ spec:
   jobTemplate:
     spec:
       backoffLimit: 2
+      activeDeadlineSeconds: 900   # a pod stuck after a node restart must not block later runs (Forbid)
       ttlSecondsAfterFinished: 86400
       template:
         spec:
