@@ -1,6 +1,6 @@
 # Silo console at /silo. The console has no base-path setting, so strip /silo (MINIO_BROWSER_REDIRECT_URL
 # carries the public path). Goes through the nginx sidecar that limits the
-# login cookie to /silo/ (manifests/storage/console-proxy.yaml). No route for the S3 API.
+# login cookie to /silo/ (manifests/routing/templates/silo-console-proxy.yaml). No route for the S3 API.
 apiVersion: traefik.io/v1alpha1
 kind: Middleware
 metadata:
