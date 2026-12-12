@@ -24,7 +24,7 @@ spec:
             - {name: LLDAP_LDAP_BASE_DN, value: {{ .Values.baseDn | quote }}}
             - {name: LLDAP_LDAP_USER_EMAIL, value: {{ .Values.adminEmail | quote }}}
             - {name: LLDAP_FORCE_LDAP_USER_PASS_RESET, value: "always"}    # admin password = the Secret's (Vault)
-            - {name: LLDAP_HTTP_URL, value: "http://localhost:17170"}      # reached through port-forward only
+            - {name: LLDAP_HTTP_URL, value: {{ .Values.httpUrl | quote }}}
           envFrom:
             - secretRef: {name: {{ .Values.existingSecret }}}
           ports:

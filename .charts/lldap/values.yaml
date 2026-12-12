@@ -1,13 +1,14 @@
 # In-house lldap chart (platform-infra/.charts/lldap). Overridden by values/base|dev/lldap.yaml.
 # lldap: the one place where people, their passwords and their groups live. Keycloak reads it (user federation in the
 # realm file) for every UI login; StarRocks (SQL) and Metabase check passwords against it directly. Data in Postgres.
-# No web route: lldap's UI only works at the root path (kubectl -n ldap port-forward svc/lldap 17170).
+# Web UI (people change their own password): own port, because it only works at the root path (manifests/routing/ldap.yaml).
 image:
   repository: ghcr.io/pepper178/lldap
   tag: ""                        # set in values/dev/lldap.yaml (rootless image: bash, curl, jq, lldap_set_password)
   pullPolicy: IfNotPresent
 baseDn: dc=platform,dc=local
 adminEmail: admin@ldap.invalid   # lldap needs unique emails; the admin's must not clash with a person's
+httpUrl: http://localhost:17170  # public URL of the web UI
 # Secret (ExternalSecret, manifests/secrets/ldap.yaml): LLDAP_JWT_SECRET, LLDAP_KEY_SEED, LLDAP_LDAP_USER_PASS,
 # LLDAP_DATABASE_URL. The admin password is re-applied from it at every start (Vault ldap/admin).
 existingSecret: lldap
@@ -15,7 +16,8 @@ resources: {}
 
 networkPolicy:
   enabled: true
-  ldapClients: []                # namespaces allowed to reach LDAP 3890 (the web/API port stays namespace-only)
+  ldapClients: []                # namespaces allowed to reach LDAP 3890
+  webClients: []                 # namespaces allowed to reach the web UI/API 17170 (the ingress)
 
 init:                            # PostSync Job ldap-init: groups and service bind accounts (directory below)
   enabled: true

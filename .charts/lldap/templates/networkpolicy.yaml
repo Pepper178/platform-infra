@@ -1,6 +1,6 @@
 {{- if .Values.networkPolicy.enabled }}
 # The namespace is default-deny for ingress. LDAP (3890) only from the namespaces that check passwords or read users;
-# the web/API port (17170) only from inside the namespace (ldap-init) and kubectl port-forward.
+# the web/API port (17170) from inside the namespace (ldap-init) and from networkPolicy.webClients (the ingress).
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
@@ -21,5 +21,15 @@ spec:
                 values: {{- toYaml . | nindent 18 }}
       ports:
         - {port: 3890, protocol: TCP}
+    {{- end }}
+    {{- with .Values.networkPolicy.webClients }}
+    - from:
+        - namespaceSelector:
+            matchExpressions:
+              - key: kubernetes.io/metadata.name
+                operator: In
+                values: {{- toYaml . | nindent 18 }}
+      ports:
+        - {port: 17170, protocol: TCP}
     {{- end }}
 {{- end }}

@@ -145,7 +145,7 @@ Section numbers and the contents list are generated: edit headings, then run `py
 | Root CA, ClusterIssuer, host certificate, trust-manager bundle, CoreDNS rewrite | `cert-manager`, `ingress`, `kube-system` | | 12 |
 | CloudNativePG operator | `cnpg-system` | | 15 |
 | Postgres `platform-pg` (+ PgBouncer `platform-pg-pooler-rw`) | `platform-db` | internal `platform-pg-rw.platform-db:5432` | 20 |
-| LDAP directory (lldap) + `ldap-init` | `ldap` | internal `lldap.ldap:3890` (LDAP); web UI only via port-forward | 21 |
+| LDAP directory (lldap) + `ldap-init` | `ldap` | web UI `https://<host>:17170` (`/ldap` redirects to it); internal `lldap.ldap:3890` (LDAP) | 21 |
 | Keycloak (realm `<realm>`) | `keycloak` | `/auth` | 22 |
 | Silo (S3, pgsty MinIO fork) | `storage` | console `/silo/` (admin network), S3 internal `silo.storage:9000` | 25 |
 | Apache Polaris (Iceberg REST catalog `warehouse`) | `polaris` | `/polaris` (API only) | 30 |
@@ -272,11 +272,12 @@ scripts/ldap-user.sh remove jdoe            # asks first
 scripts/ldap-user.sh sync                   # push group changes to Keycloak and Ranger now
 ```
 
-- **Password:** the person changes it at `https://<host>/auth/realms/<realm>/account` → *Signing in* → *Password*;
-  Keycloak writes it to LDAP. 2FA (authenticator app) is set up there too; it protects the browser logins only.
-- **lldap's own web UI** (also for people and groups):
-  `kubectl -n ldap port-forward svc/lldap 17170:17170`, open `http://localhost:17170`, log in as `admin`
-  (`scripts/vault-secret.sh get ldap/admin`). It has no route on `<host>` (it only works at the root path).
+- **Password:** the person changes it at `https://<host>/ldap` (lldap's web UI: log in, then *Modify password*), or at
+  `https://<host>/auth/realms/<realm>/account` → *Signing in* → *Password*; Keycloak writes it to LDAP. 2FA (authenticator app) is set up there too; it protects the browser logins only.
+- **lldap's web UI:** `https://<host>/ldap`, which redirects to `https://<host>:17170` (its pages only work at the root
+  of an address, hence the port; a firewall in between must let it through). A person sees and edits only their own
+  profile. To manage people and groups there, log in as `admin` (`scripts/vault-secret.sh get ldap/admin`); day to day
+  use `scripts/ldap-user.sh`. Logins are rate-limited per client address (`manifests/routing/ldap.yaml`).
 - **Never in the Keycloak console:** do not create users or change group membership there. lldap does not accept
   those writes from Keycloak (the user ends up half-created). Keycloak only shows them, and resets passwords.
 - **Moving a person who exists as a local Keycloak user** (created before the LDAP directory):
@@ -1180,6 +1181,6 @@ to re-run), lands the marketing CSVs in `ldz/olist_marketing/*/load_date=<date>/
 | Metabase says the login is invalid for a valid person | Metabase only admits members of the platform groups (`MB_LDAP_USER_FILTER`): `scripts/ldap-user.sh join <user> <group>`. |
 | `ldap-init` fails: "lldap not reachable or admin password wrong" | After rotating `ldap/admin`, lldap needs a restart to apply it: `kubectl -n ldap rollout restart deploy/lldap`, then re-sync `lldap`. |
 | Metabase runs but has no StarRocks databases / no group mapping | `metabase-init` (PostSync) did not run, e.g. the first start took longer than the sync (slow image download): re-sync `metabase`, then `kubectl -n metabase logs job/metabase-init`. |
-| lldap web UI | Not on `<host>`: `kubectl -n ldap port-forward svc/lldap 17170:17170`, then `http://localhost:17170`. |
+| lldap web UI does not open | It is on port `17170`: check that nothing between you and the node blocks it. `429 Too Many Requests` at login: the rate limit, wait a minute. From the node without the route: `kubectl -n ldap port-forward svc/lldap 17170:17170`. |
 
 <sub>[↑ Contents](#contents)</sub>
