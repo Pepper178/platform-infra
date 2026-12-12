@@ -10,8 +10,8 @@
 set -euo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 KEYS="$HERE/.vault-keys.json"
-CA_CRT="$HERE/ca/pepper-root-ca.crt"
-CA_KEY="$HERE/ca/pepper-root-ca.key"
+CA_CRT="$HERE/ca/root-ca.crt"
+CA_KEY="$HERE/ca/root-ca.key"
 source "$HERE/../scripts/platform-env.sh"
 DAGS_REPO="${DAGS_REPO_URL#*github.com[:/]}"; DAGS_REPO="${DAGS_REPO%.git}"
 GH_OWNER="${GH_OWNER:-${DAGS_REPO%%/*}}"
