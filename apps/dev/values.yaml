@@ -5,3 +5,4 @@ repoURL: ""         # this repo, as ArgoCD reads it
 dagsRepoURL: ""     # platform-dags, as Airflow's git-sync reads it
 revision: main      # branch, tag or commit of this repo to deploy
 title: Data platform   # heading of the front page
+renderRoot: false      # true only in `make root`: ArgoCD must not render `root` itself (templates/root.yaml)

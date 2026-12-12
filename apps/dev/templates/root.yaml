@@ -1,5 +1,7 @@
-# App-of-apps: every Application in this chart, itself included. `make root` applies it with the values of
-# bootstrap/platform.env; from then on they live in this object only.
+{{- if .Values.renderRoot }}
+# App-of-apps: every other Application in this chart. Applied by `make root` only, with the values of
+# bootstrap/platform.env, which then live in this object. It must not manage itself: a broken service makes `root`
+# Degraded, and a sync of `root` that waits for `root` to be healthy could never deliver the fix.
 apiVersion: argoproj.io/v1alpha1
 kind: Application
 metadata:
@@ -22,3 +24,4 @@ spec:
   syncPolicy:
     automated: {prune: true, selfHeal: true}
     retry: {limit: 10, backoff: {duration: 30s, factor: 2, maxDuration: 5m}}
+{{- end }}

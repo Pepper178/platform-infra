@@ -1,4 +1,4 @@
 apiVersion: v2
 name: platform-apps
-description: App-of-apps. Every ArgoCD Application of the platform; applied by `make root`, then managed by ArgoCD.
+description: App-of-apps. Every ArgoCD Application of the platform. `make root` applies `root`, which manages the others.
 version: 1.0.0
