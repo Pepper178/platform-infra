@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # ldap-init: makes lldap contain what directory.json lists. Creates missing groups and service accounts, puts each
 # service account in its lldap group, sets its password from Vault (every run, so a rotation applies on the next
-# sync). Never deletes anything and never touches people. Passwords travel in env and stdin only.
+# sync), and deletes svc-* accounts that are no longer listed. Never touches groups' members or people. Passwords travel in env and stdin only.
 set -euo pipefail
 log() { echo "ldap-init: $*"; }
 
@@ -51,6 +51,13 @@ for name in $(jq -r '.service_accounts | keys[]' "$DIRECTORY"); do
   fi
   LLDAP_USER_PASSWORD="${!var}" /app/lldap_set_password --base-url "$LLDAP_URL" --token "$TOKEN" --username "$name" >/dev/null
   log "$name: password set from Vault ldap/$name ($lgroup)"
+done
+
+# svc-* accounts that are no longer listed
+for name in $(jq -r '.users[].id | select(startswith("svc-"))' <<<"$users"); do
+  jq -e --arg n "$name" '.service_accounts | has($n)' "$DIRECTORY" >/dev/null && continue
+  gql 'mutation($u: String!) {deleteUser(userId: $u) {ok}}' "$(jq -n --arg u "$name" '{u: $u}')" >/dev/null
+  log "$name: deleted (not in directory.serviceAccounts any more)"
 done
 
 people="$(gql '{users {id groups {displayName}}}' | jq '[.users[] | select(any(.groups[]; .displayName | startswith("lldap_")) | not)] | length')"

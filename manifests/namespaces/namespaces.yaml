@@ -36,11 +36,6 @@ metadata:
 apiVersion: v1
 kind: Namespace
 metadata:
-  name: keycloak
----
-apiVersion: v1
-kind: Namespace
-metadata:
   name: storage
 ---
 apiVersion: v1

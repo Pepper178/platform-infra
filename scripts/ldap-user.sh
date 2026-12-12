@@ -8,19 +8,17 @@
 #   scripts/ldap-user.sh passwd <user>                         set a password, 8+ characters (hidden prompt, or stdin)
 #   scripts/ldap-user.sh join <user> <group>  |  leave <user> <group>
 #   scripts/ldap-user.sh remove <user>                         delete the person (asks; YES=1 skips the question)
-#   scripts/ldap-user.sh sync                                  apply now: Keycloak user sync + ranger-usersync
-#   scripts/ldap-user.sh migrate <user>                        move a local Keycloak user (from before LDAP) into
-#                                                              LDAP: same name, email, groups; new password
+#   scripts/ldap-user.sh sync                                  bring group changes to StarRocks now (ranger-usersync)
 #
 # Groups that grant something: platform-admins, data-engineers, analysts (README "Identity and access").
-# Changes reach Keycloak (and through it ArgoCD, Airflow, Silo) within 15 minutes, StarRocks/Ranger within 30, and
-# Metabase at the person's next login; `sync` applies them now. Passwords go over stdin only, never in argv or
-# output. lldap's own accounts (admin, svc-*) and groups (lldap_*) are refused: they are managed by ldap-init.
+# Group changes apply at the person's next login; in StarRocks (Ranger) within 15 minutes, or now with `sync`.
+# Passwords go over stdin only, never in argv or output. lldap's own accounts (admin, svc-*) and groups (lldap_*) are
+# refused: they are managed by ldap-init.
 # LDAP_NS=<namespace> points it at another lldap (default: ldap).
 set -euo pipefail
 export KUBECONFIG="${KUBECONFIG:-/etc/rancher/k3s/k3s.yaml}"
 die() { echo "ldap-user: $*" >&2; exit 1; }
-usage() { sed -n '2,19p' "$0" | sed 's/^# \{0,1\}//'; exit 1; }
+usage() { sed -n '2,17p' "$0" | sed 's/^# \{0,1\}//'; exit 1; }
 
 # Runs inside the lldap pod (bash, curl, jq, lldap_set_password; admin password in its environment).
 # $1 = command, $2.. = arguments; a password, when needed, is the first line of stdin.
@@ -71,20 +69,7 @@ esac
 '
 remote() { kubectl -n "${LDAP_NS:-ldap}" exec -i deploy/lldap -c lldap -- bash -c "$REMOTE" ldap-user "$@"; }
 
-# Runs a script inside the Keycloak pod with the admin CLI logged in as Keycloak's bootstrap admin (kcadm does not
-# read a password from a pipe; the value comes from that container's own environment). The script sees $kc, $cfg
-# and $realm (the platform realm) and its own arguments as $1...
-KC_PRELUDE='set -euo pipefail
-kc=/opt/keycloak/bin/kcadm.sh; cfg=$(mktemp); trap "rm -f $cfg" EXIT
-$kc config credentials --config "$cfg" --server http://localhost:8080/auth --realm master \
-  --user "$KC_BOOTSTRAP_ADMIN_USERNAME" --password "$KC_BOOTSTRAP_ADMIN_PASSWORD" >/dev/null 2>&1
-realm=$($kc get realms --config "$cfg" --fields realm --format csv --noquotes | grep -v "^master$" | head -1)
-'
-kc_run() { kubectl -n keycloak exec keycloak-0 -c keycloak -- bash -c "$KC_PRELUDE$1" keycloak "${@:2}" </dev/null | sed '/^$/d'; }
-
-sync_now() { # Keycloak: full sync of the user federation `ldap`; then the Ranger usersync once
-  kc_run 'id=$($kc get components --config "$cfg" -r "$realm" -q type=org.keycloak.storage.UserStorageProvider -q name=ldap --fields id --format csv --noquotes)
-$kc create "user-storage/$id/sync?action=triggerFullSync" --config "$cfg" -r "$realm" -o | grep -o "\"status\" *: *\"[^\"]*\"" | sed "s/^/keycloak ($realm): /"'
+sync_now() { # one ranger-usersync run: LDAP people and groups -> Ranger (StarRocks rights, Ranger admins)
   kubectl -n ranger create job --from=cronjob/ranger-usersync "usersync-now-$(date +%s)" >/dev/null
   echo "ranger-usersync started (StarRocks sees group changes about a minute after it finishes)"
 }
@@ -97,31 +82,6 @@ read_password() { # <user> -> PASSWORD (hidden prompt twice, or one line on stdi
     IFS= read -r PASSWORD || [[ -n "${PASSWORD:-}" ]] || die "no password on stdin"   # a last line without newline is fine
   fi
   [[ ${#PASSWORD} -ge 8 ]] || die "at least 8 characters"
-}
-
-migrate() { # <user>: local Keycloak user -> LDAP. While both exist, Keycloak fails to list the group's members
-  # (duplicate user name), which breaks ranger-usersync: so copy, set the password, delete the local copy, sync,
-  # in one go. If a step fails before the delete, the LDAP copy is removed again and Keycloak is untouched.
-  local user="$1" json id email first last groups
-  json="$(kc_run '$kc get users --config "$cfg" -r "$realm" -q exact=true -q username="$1" --fields id,email,firstName,lastName,federationLink' "$user")"
-  [[ "$(jq length <<<"$json")" == 1 ]] || die "no Keycloak user $user"
-  [[ -z "$(jq -r '.[0].federationLink // empty' <<<"$json")" ]] || die "$user already comes from LDAP"
-  id="$(jq -r '.[0].id' <<<"$json")"; email="$(jq -r '.[0].email // empty' <<<"$json")"
-  first="$(jq -r '.[0].firstName // empty' <<<"$json")"; last="$(jq -r '.[0].lastName // empty' <<<"$json")"
-  [[ -n "$email" ]] || die "$user has no email in Keycloak (lldap needs one): set it in the Keycloak console first"
-  groups="$(kc_run '$kc get "users/$1/groups" --config "$cfg" -r "$realm" --fields name --format csv --noquotes' "$id" \
-    | grep -xE 'platform-admins|data-engineers|analysts' | tr '\n' ' ' || true)"
-  echo "migrating $user ($email) with groups: ${groups:-none}"
-  read_password "$user"
-  # shellcheck disable=SC2086  # groups: one word each
-  remote add "$user" "$email" "${first:-$user}" "${last:-$user}" $groups
-  if ! printf '%s\n' "$PASSWORD" | remote passwd "$user"; then
-    remote remove "$user" >/dev/null; die "setting the password failed; LDAP copy removed, Keycloak unchanged"
-  fi
-  unset PASSWORD
-  kc_run '$kc delete "users/$1" --config "$cfg" -r "$realm"' "$id"
-  echo "local Keycloak user $user deleted (2FA set up there must be set up again in the account console)"
-  sync_now
 }
 
 [[ $# -ge 1 ]] || usage
@@ -146,6 +106,5 @@ case "$cmd" in
     if [[ "${YES:-}" != 1 ]]; then read -rp "Delete $1 from the directory? [y/N] " a; [[ "$a" == [yY]* ]] || die cancelled; fi
     remote remove "$1" ;;
   sync) [[ $# -eq 0 ]] || usage; sync_now ;;
-  migrate) [[ $# -eq 1 ]] || usage; reserved "$1"; migrate "$1" ;;
   *) usage ;;
 esac

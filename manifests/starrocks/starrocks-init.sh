@@ -120,7 +120,7 @@ SQL
 #    must use TLS and the mysql_clear_password plugin). Ranger decides what they may do: their groups come from
 #    LDAP (ranger-usersync). root, dbt, metabase stay native.
 #    One method per chain: StarRocks asks every client for the method of the first integration in the chain, so
-#    password (LDAP) and token (Keycloak JWT) logins cannot both work; the token integrations of task 12 are gone.
+#    password (LDAP) and token (OIDC) logins cannot both work; the old token integrations are dropped.
 #    The integration is recreated, never altered, when its settings or the bind password change (fingerprint in
 #    the comment), like the catalogs above.
 sql -e 'ADMIN SET FRONTEND CONFIG ("authentication_chain" = "native,ldap")'   # now; fe.conf keeps it on restart

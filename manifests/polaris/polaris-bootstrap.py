@@ -171,7 +171,7 @@ def main():
         must(*call("PUT", f"{mgmt}/principal-roles/{prole}/catalog-roles/{CATALOG}",
                    body={"catalogRole": {"name": crole}}, token=t), f"assign {crole} to {prole}")
         log(f"principal role {prole} -> catalog role {crole}")
-    # platform-admins (Keycloak) map to service_admin; give it full access to this catalog too.
+    # service_admin (root) gets full access to this catalog too.
     must(*call("PUT", f"{mgmt}/principal-roles/service_admin/catalog-roles/{CATALOG}",
                body={"catalogRole": {"name": "catalog_admin"}}, token=t), "assign catalog_admin to service_admin")
 

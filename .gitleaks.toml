@@ -8,7 +8,7 @@ title = "platform-infra"
 useDefault = true
 
 [[allowlists]]
-description = "Vendored upstream Helm charts"
+description = "Vendored upstream Helm charts (keycloak: removed, still in the Git history)"
 paths = [
   '''(^|/)\.charts/(airflow|argo-cd|cert-manager|cloudnative-pg|cnpg-cluster|external-secrets|keycloak|polaris|silo|starrocks|traefik|trust-manager|vault)/''',
 ]

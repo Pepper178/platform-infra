@@ -24,56 +24,19 @@ storage:
     name: polaris-storage
     awsAccessKeyId: awsAccessKeyId
     awsSecretAccessKey: awsSecretAccessKey
-# Mixed: Polaris-issued tokens (client_credentials, e.g. StarRocks) + Keycloak tokens for people.
+# Polaris-issued tokens only (client_credentials of its principals: StarRocks, bootstrap). People use StarRocks.
 authentication:
-  type: mixed
+  type: internal
   authenticator: {type: default}
   tokenService: {type: default}
   tokenBroker:
     type: rsa-key-pair # no secret: per-pod generated key pair (single replica, dev)
     maxTokenGeneration: PT1H
-oidc:
-  authServeUrl: https://data-dev.pepper.io/auth/realms/pepper
-  client:
-    id: polaris
-    secret: {name: polaris-oidc, key: clientSecret}
-  principalMapper:
-    type: default
-    nameClaimPath: preferred_username
-  principalRolesMapper:
-    type: default
-    rolesClaimPath: groups
-    mappings:
-      - {regex: "^platform-admins$", replacement: "PRINCIPAL_ROLE:service_admin"}
-      - {regex: "^data-engineers$", replacement: "PRINCIPAL_ROLE:engine_rw"}
-      - {regex: "^analysts$", replacement: "PRINCIPAL_ROLE:reader_ro"}
 advancedConfig:
   quarkus.http.access-log.enabled: true
   quarkus.http.proxy.proxy-address-forwarding: true
   quarkus.http.proxy.enable-forwarded-host: true
   quarkus.http.proxy.enable-forwarded-prefix: false
-  quarkus.oidc.application-type: service
-# JVM truststore = JDK cacerts + Pepper Root CA (Polaris calls Keycloak on the public URL).
-extraInitContainers:
-  - name: truststore
-    image: ghcr.io/pepper178/polaris:1.8.0-348f22e   # tag overridden in values/dev (extraInitContainers)
-    command: [/bin/bash, -ceu]
-    args:
-      - |
-        cp -L "$JAVA_HOME/lib/security/cacerts" /truststore/cacerts
-        chmod u+w /truststore/cacerts
-        keytool -importcert -noprompt -trustcacerts -alias pepper-root-ca \
-          -file /pepper-ca/ca.crt -keystore /truststore/cacerts -storepass changeit
-    volumeMounts:
-      - {name: truststore, mountPath: /truststore}
-      - {name: pepper-ca, mountPath: /pepper-ca, readOnly: true}
-extraVolumes:
-  - name: truststore
-    emptyDir: {}
-  - name: pepper-ca
-    configMap: {name: pepper-ca}
-extraVolumeMounts:
-  - {name: truststore, mountPath: /truststore, readOnly: true}
 extraEnv:
   # Polaris' own S3 calls (table metadata) go through the AWS SDK default credentials chain, which does not
   # read polaris.storage.aws.*; give it the standard variables from the same secret.
@@ -83,8 +46,6 @@ extraEnv:
     valueFrom: {secretKeyRef: {name: polaris-storage, key: awsSecretAccessKey}}
   - name: AWS_REGION
     value: us-east-1
-  - name: JAVA_OPTS_APPEND
-    value: "-Djavax.net.ssl.trustStore=/truststore/cacerts -Djavax.net.ssl.trustStorePassword=changeit"
 
 # Cold start (node reboot): every service starts at once (load avg ~30) and Quarkus needs well over the default
 # 5 s + 3x10 s before /q/health/live answers, so liveness kept killing Polaris in a loop. The chart has no

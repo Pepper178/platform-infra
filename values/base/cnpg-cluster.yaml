@@ -23,7 +23,6 @@ cluster:
     - {name: airflow, ensure: present, login: true, passwordSecret: {name: pg-role-airflow}}
     - {name: polaris, ensure: present, login: true, passwordSecret: {name: pg-role-polaris}}
     - {name: ranger, ensure: present, login: true, passwordSecret: {name: pg-role-ranger}}
-    - {name: keycloak, ensure: present, login: true, passwordSecret: {name: pg-role-keycloak}}
     - {name: raw_reader, ensure: present, login: true, passwordSecret: {name: pg-role-raw-reader}}
     - {name: lldap, ensure: present, login: true, passwordSecret: {name: pg-role-lldap}}
     - {name: metabase, ensure: present, login: true, passwordSecret: {name: pg-role-metabase}}
