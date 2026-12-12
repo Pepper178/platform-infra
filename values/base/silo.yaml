@@ -19,26 +19,18 @@ consoleService:
   port: "9001"
 ingress: {enabled: false}
 consoleIngress: {enabled: false}
-# Trust Pepper Root CA (Silo calls Keycloak on the public URL): CAs dir under certsPath.
-extraVolumes:
-  - name: pepper-ca
-    configMap: {name: pepper-ca}
-extraVolumeMounts:
-  - name: pepper-ca
-    mountPath: /etc/silo/certs/CAs
-    readOnly: true
 environment:
   MINIO_BROWSER_REDIRECT_URL: https://data-dev.pepper.io/silo
-oidc:
-  enabled: true
-  configUrl: https://data-dev.pepper.io/auth/realms/pepper/.well-known/openid-configuration
-  existingClientSecretName: silo-oidc
-  existingClientIdKey: clientId
-  existingClientSecretKey: clientSecret
-  claimName: policy # consoleAdmin (platform-admins) / readwrite (data-engineers)
-  scopes: "openid,profile,email"
-  redirectUri: https://data-dev.pepper.io/silo/oauth_callback
-  displayName: Keycloak
+  # Console login: LDAP username + password. What a group may do: manifests/storage/access-keys-job.yaml (LDAP_GROUPS);
+  # people in no listed group cannot log in. With LDAP on, Silo has no built-in users of its own (root excepted).
+  MINIO_IDENTITY_LDAP_SERVER_ADDR: lldap.ldap:3890
+  MINIO_IDENTITY_LDAP_SERVER_INSECURE: "on"      # plain LDAP inside the cluster
+  MINIO_IDENTITY_LDAP_LOOKUP_BIND_DN: uid=svc-silo,ou=people,dc=platform,dc=local
+  MINIO_IDENTITY_LDAP_USER_DN_SEARCH_BASE_DN: ou=people,dc=platform,dc=local
+  MINIO_IDENTITY_LDAP_USER_DN_SEARCH_FILTER: (uid=%s)
+  MINIO_IDENTITY_LDAP_GROUP_SEARCH_BASE_DN: ou=groups,dc=platform,dc=local
+  MINIO_IDENTITY_LDAP_GROUP_SEARCH_FILTER: (&(objectClass=groupOfUniqueNames)(member=%d))
+extraSecret: silo-ldap      # config.env: MINIO_IDENTITY_LDAP_LOOKUP_BIND_PASSWORD (Vault ldap/svc-silo)
 buckets:
   - {name: warehouse, policy: none, purge: false}
   - {name: ldz, policy: none, purge: false}
@@ -73,12 +65,6 @@ policies:
     statements:
       - {resources: ["arn:aws:s3:::backups"], actions: ["s3:GetBucketLocation", "s3:ListBucket", "s3:ListBucketMultipartUploads"]}
       - {resources: ["arn:aws:s3:::backups/*"], actions: ["s3:GetObject", "s3:PutObject", "s3:AbortMultipartUpload", "s3:ListMultipartUploadParts"]}
-# Service users; secret keys from Secret silo-users (one key per user, from platform/silo/<user>).
-users:
-  - {accessKey: polaris, existingSecret: silo-users, existingSecretKey: polaris, policy: polaris-rw}
-  - {accessKey: starrocks, existingSecret: silo-users, existingSecretKey: starrocks, policy: starrocks-rw}
-  - {accessKey: ldz-reader, existingSecret: silo-users, existingSecretKey: ldz-reader, policy: ldz-read}
-  - {accessKey: ldz-writer, existingSecret: silo-users, existingSecretKey: ldz-writer, policy: ldz-write}
-  - {accessKey: airflow, existingSecret: silo-users, existingSecretKey: airflow, policy: airflow-rw}
-  - {accessKey: pg-backup, existingSecret: silo-users, existingSecretKey: pg-backup, policy: backup-write}
-  - {accessKey: vault-backup, existingSecret: silo-users, existingSecretKey: vault-backup, policy: backup-write}
+# Service users (polaris, starrocks, ...) are access keys made by Job silo-access (manifests/storage/access-keys-job.yaml):
+# the chart's `users` do not work with LDAP login.
+users: []
