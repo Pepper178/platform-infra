@@ -69,5 +69,5 @@ sections:
         description: Cluster state, running queries and their profiles.
         icon: starrocks
         color: "#0a7f6b"
-        access: Emergency account only, not your LDAP login
+        access: Platform admins
         url: /starrocks/

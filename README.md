@@ -161,7 +161,7 @@ Section numbers and the contents list are generated: edit headings, then run `py
 | `/silo/` | LDAP login | `consoleAdmin` | `readwrite` | no access |
 | `/metabase` | LDAP username + password | Metabase admin | Data Engineers | Analysts (all see `cube`, `rpt`) |
 | `/ranger` | LDAP login | admin | no access | no access |
-| `/starrocks` | native `root` only (break-glass) | | | |
+| `/starrocks` | LDAP username + password | every page | no access | no access |
 | `/polaris` | API only (Polaris principals) | | | |
 | `<host>:9030` (SQL, TLS) | LDAP username + password ([SQL clients](#107-sql-clients)) | everything | read everything | read `cube`, `rpt` |
 
@@ -228,7 +228,8 @@ rights as an individual (except the system accounts in [System and service accou
 | Vault `/vault` | Vault login page (method LDAP) | Vault → LDAP | LDAP group `platform-admins` (nobody else can log in) | policy `vault-admin` in `bootstrap/vault-init.sh` |
 | LDAP directory `/ldap` | lldap login page | lldap | | own profile and password; `admin` manages everyone |
 | Ranger UI `/ranger` | Ranger login page | Ranger → LDAP | LDAP group `platform-admins` (nobody else can log in) | Ranger admin role, given by `ranger-usersync` (`ldap.adminGroup` in `values/base/ranger.yaml`) |
-| StarRocks FE UI, Polaris | not for people: break-glass or API only ([Break-glass logins](#85-break-glass-logins)) | | | |
+| StarRocks web UI `/starrocks` | the browser's password prompt | StarRocks → LDAP (as for SQL) | Ranger userstore; needs full rights, so `platform-admins` only. The API under `/starrocks/api` takes any LDAP login and checks rights per call | as StarRocks SQL |
+| Polaris | not for people: API only ([Break-glass logins](#85-break-glass-logins)) | | | |
 
 It is the same username and password everywhere; a password change (`/ldap`, or `ldap-user.sh passwd`) applies to every
 service at the next login.
@@ -1095,6 +1096,7 @@ to re-run), lands the marketing CSVs in `ldz/olist_marketing/*/load_date=<date>/
 | `Access denied; you need ... privilege` in StarRocks | No policy matches: see the Ranger audit log, then the policy files. New group member: wait for `ranger-usersync` or run it now. |
 | `raw_ldz` filter/aggregation on a path column returns nothing | StarRocks 4.1.8 bug with `columns_from_path`; read `load_date` from the file (already done). |
 | Catalog secrets in FE logs | StarRocks 4.1.8 logs all catalog properties in plain text on `ALTER CATALOG` (and on journal replay): starrocks-init never alters catalogs; never do it by hand. Known limitations: `raw_ldz` view SQL (read-only `ldz-reader` key) is logged when views are created; `fe.audit.log` does not mask `iceberg.catalog.oauth2.credential` (once per catalog creation). Check: `scripts/check-fe-log-secrets.sh`. |
+| FE web UI (`/starrocks`) keeps asking for the password, though it is right | Only `platform-admins` may open it (and break-glass `root`). New admin: StarRocks does not know the group yet, run `scripts/ldap-user.sh sync` and wait a minute. To log out or switch user, close the browser: it remembers the password. |
 | FE web UI (`/starrocks`) without styles, or its menu links (System, Backends, Logs) return 404 | The FE has no base-path setting and links to the root of the host. The sidecar `ui-proxy` in the FE pod adds the prefix (`manifests/starrocks/fe-ui-proxy.yaml`): check `kubectl -n starrocks logs starrocks-fe-0 -c ui-proxy`. After a StarRocks upgrade, look for new link forms its `sub_filter` lines do not cover. After changing the config: `kubectl -n starrocks delete pod starrocks-fe-0`. |
 | SQL TLS certificate renewed but clients see the old one | The FE reads its keystore at start: `kubectl -n starrocks delete pod starrocks-fe-0` (yearly). |
 
