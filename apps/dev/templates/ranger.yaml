@@ -1,0 +1,25 @@
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: ranger
+  namespace: argocd
+  annotations: {argocd.argoproj.io/sync-wave: "40"}
+spec:
+  project: default
+  destination: {server: https://kubernetes.default.svc, namespace: ranger}
+  sources:
+    - repoURL: {{ .Values.repoURL }}
+      targetRevision: {{ .Values.revision }}
+      path: .charts/ranger
+      helm:
+        releaseName: ranger
+        valueFiles: [$values/values/base/ranger.yaml, $values/values/dev/ranger.yaml]
+        valuesObject:             # per installation
+          externalUrl: "https://{{ .Values.host }}/ranger"
+    - repoURL: {{ .Values.repoURL }}
+      targetRevision: {{ .Values.revision }}
+      ref: values
+  syncPolicy:
+    automated: {prune: true, selfHeal: true}
+    retry: {limit: 10, backoff: {duration: 30s, factor: 2, maxDuration: 5m}}
+    syncOptions: [CreateNamespace=true, ServerSideApply=true]

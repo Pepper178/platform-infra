@@ -1,0 +1,25 @@
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: silo
+  namespace: argocd
+  annotations: {argocd.argoproj.io/sync-wave: "25"}
+spec:
+  project: default
+  destination: {server: https://kubernetes.default.svc, namespace: storage}
+  sources:
+    - repoURL: {{ .Values.repoURL }}
+      targetRevision: {{ .Values.revision }}
+      path: .charts/silo
+      helm:
+        releaseName: silo
+        valueFiles: [$values/values/base/silo.yaml, $values/values/dev/silo.yaml]
+        valuesObject:             # per installation
+          environment: {MINIO_BROWSER_REDIRECT_URL: "https://{{ .Values.host }}/silo"}
+    - repoURL: {{ .Values.repoURL }}
+      targetRevision: {{ .Values.revision }}
+      ref: values
+  syncPolicy:
+    automated: {prune: true, selfHeal: true}
+    retry: {limit: 10, backoff: {duration: 30s, factor: 2, maxDuration: 5m}}
+    syncOptions: [CreateNamespace=true, ServerSideApply=true]

@@ -1,5 +1,5 @@
 # Vault: standalone, Raft storage, 1 replica, UI on, injector off.
-# UI and API route: manifests/routing/vault.yaml. LDAP login: bootstrap/vault-init.sh.
+# UI and API route: manifests/routing/templates/vault.yaml. LDAP login: bootstrap/vault-init.sh.
 # Keys checked against .charts/vault/values.yaml (chart 0.34.1).
 global:
   enabled: true

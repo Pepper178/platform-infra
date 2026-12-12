@@ -1,0 +1,26 @@
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: argo-cd
+  namespace: argocd
+  annotations: {argocd.argoproj.io/sync-wave: "0"}
+spec:
+  project: default
+  destination: {server: https://kubernetes.default.svc, namespace: argocd}
+  sources:
+    - repoURL: {{ .Values.repoURL }}
+      targetRevision: {{ .Values.revision }}
+      path: .charts/argo-cd
+      helm:
+        releaseName: argocd
+        valueFiles: [$values/values/base/argo-cd.yaml, $values/values/dev/argo-cd.yaml]
+        valuesObject:             # per installation
+          global: {domain: "{{ .Values.host }}"}
+          configs: {cm: {url: "https://{{ .Values.host }}/argocd"}}
+    - repoURL: {{ .Values.repoURL }}
+      targetRevision: {{ .Values.revision }}
+      ref: values
+  syncPolicy:
+    automated: {prune: true, selfHeal: true}
+    retry: {limit: 10, backoff: {duration: 30s, factor: 2, maxDuration: 5m}}
+    syncOptions: [CreateNamespace=true, ServerSideApply=true]

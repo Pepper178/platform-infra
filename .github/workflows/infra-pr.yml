@@ -78,8 +78,8 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v7.0.1
-      - name: values/ may only reference data-dev.pepper.io
-        run: ./scripts/check-hosts.sh values
+      - name: No installation's hostname in Git
+        run: ./scripts/check-hosts.sh
 
   docs:
     runs-on: ubuntu-24.04

@@ -1,0 +1,32 @@
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: airflow
+  namespace: argocd
+  annotations: {argocd.argoproj.io/sync-wave: "60"}
+spec:
+  project: default
+  destination: {server: https://kubernetes.default.svc, namespace: airflow}
+  sources:
+    - repoURL: {{ .Values.repoURL }}
+      targetRevision: {{ .Values.revision }}
+      path: .charts/airflow
+      helm:
+        releaseName: airflow
+        valueFiles: [$values/values/base/airflow.yaml, $values/values/dev/airflow.yaml]
+        valuesObject:             # per installation
+          config: {api: {base_url: "https://{{ .Values.host }}/airflow"}}
+          dags:
+            gitSync:
+              repo: {{ .Values.dagsRepoURL }}
+              {{- if hasPrefix "https://" .Values.dagsRepoURL }}
+              sshKeySecret: ""      # public repo over https: no key
+              knownHosts: ""
+              {{- end }}
+    - repoURL: {{ .Values.repoURL }}
+      targetRevision: {{ .Values.revision }}
+      ref: values
+  syncPolicy:
+    automated: {prune: true, selfHeal: true}
+    retry: {limit: 10, backoff: {duration: 30s, factor: 2, maxDuration: 5m}}
+    syncOptions: [CreateNamespace=true, ServerSideApply=true]

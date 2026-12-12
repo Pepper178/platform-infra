@@ -1,0 +1,4 @@
+apiVersion: v2
+name: manifests-pki
+description: Root CA, certificates and in-cluster name of the platform's host.
+version: 1.0.0

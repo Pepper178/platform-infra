@@ -1,5 +1,5 @@
 # Silo (pgsty MinIO fork), chart 7.0.5 from pgsty/silo helm/silo. Keys checked against .charts/silo/values.yaml.
-# S3 API: silo.storage:9000 (internal only). Console: https://data-dev.pepper.io/silo (Traefik strips /silo).
+# S3 API: silo.storage:9000 (internal only). Console: https://<host>/silo (Traefik strips /silo).
 image:
   repository: ghcr.io/pepper178/silo
 mcImage:
@@ -20,7 +20,7 @@ consoleService:
 ingress: {enabled: false}
 consoleIngress: {enabled: false}
 environment:
-  MINIO_BROWSER_REDIRECT_URL: https://data-dev.pepper.io/silo
+  MINIO_BROWSER_REDIRECT_URL: ""      # per installation: apps/dev/templates/silo.yaml
   # Console login: LDAP username + password. What a group may do: manifests/storage/access-keys-job.yaml (LDAP_GROUPS);
   # people in no listed group cannot log in. With LDAP on, Silo has no built-in users of its own (root excepted).
   MINIO_IDENTITY_LDAP_SERVER_ADDR: lldap.ldap:3890

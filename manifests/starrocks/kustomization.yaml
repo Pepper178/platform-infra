@@ -3,7 +3,6 @@ kind: Kustomization
 namespace: starrocks
 resources:
   - starrocks-init-job.yaml
-  - fe-tls-cert.yaml
   - fe-ui-proxy.yaml
 configMapGenerator:
   - name: starrocks-init-script

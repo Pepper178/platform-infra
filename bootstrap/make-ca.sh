@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
-# Create the "Pepper Root CA" (RSA 4096, 10 years) in bootstrap/ca/ (gitignored).
+# Create the root CA (RSA 4096, 10 years; its name: CA_NAME, default "<TITLE of platform.env> Root CA") in bootstrap/ca/ (gitignored).
 # Idempotent: an existing CA is never overwritten (re-creating it would break every trust import).
 # The key is uploaded to Vault (platform/pki/root-ca) by `make vault-init` in task 03.
 set -euo pipefail
 DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/ca"
+source "$DIR/../../scripts/platform-env.sh"
 CRT="$DIR/pepper-root-ca.crt"
 KEY="$DIR/pepper-root-ca.key"
 
@@ -17,7 +18,7 @@ else
   umask 077
   openssl genrsa -out "$KEY" 4096 2>/dev/null
   openssl req -x509 -new -key "$KEY" -sha256 -days 3650 -out "$CRT" \
-    -subj "/CN=Pepper Root CA/O=Pepper" \
+    -subj "/CN=${CA_NAME:-$TITLE Root CA}" \
     -addext "basicConstraints=critical,CA:TRUE" \
     -addext "keyUsage=critical,keyCertSign,cRLSign" \
     -addext "subjectKeyIdentifier=hash"
@@ -29,7 +30,7 @@ openssl x509 -in "$CRT" -noout -subject -enddate -fingerprint -sha256
 
 cat <<EOF
 
-Import $CRT on every machine that opens https://data-dev.pepper.io
+Import $CRT on every machine that opens https://$HOST
 
   macOS:    sudo security add-trusted-cert -d -r trustRoot -k /Library/Keychains/System.keychain pepper-root-ca.crt
   Windows:  certutil -addstore -f Root pepper-root-ca.crt   (admin prompt; or certmgr.msc ->

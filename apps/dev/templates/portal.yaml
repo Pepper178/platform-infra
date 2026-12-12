@@ -1,0 +1,26 @@
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: portal
+  namespace: argocd
+  annotations: {argocd.argoproj.io/sync-wave: "70"}
+spec:
+  project: default
+  destination: {server: https://kubernetes.default.svc, namespace: portal}
+  sources:
+    - repoURL: {{ .Values.repoURL }}
+      targetRevision: {{ .Values.revision }}
+      path: .charts/portal
+      helm:
+        releaseName: portal
+        valueFiles: [$values/values/base/portal.yaml, $values/values/dev/portal.yaml]
+        valuesObject:             # per installation
+          host: "{{ .Values.host }}"
+          title: {{ .Values.title | quote }}
+    - repoURL: {{ .Values.repoURL }}
+      targetRevision: {{ .Values.revision }}
+      ref: values
+  syncPolicy:
+    automated: {prune: true, selfHeal: true}
+    retry: {limit: 10, backoff: {duration: 30s, factor: 2, maxDuration: 5m}}
+    syncOptions: [CreateNamespace=true, ServerSideApply=true]

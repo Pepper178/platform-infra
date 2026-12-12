@@ -35,7 +35,7 @@ jwtSecretName: airflow-jwt-secret               # key "jwt-secret"
 dags:
   gitSync:
     enabled: true
-    repo: git@github.com:Pepper178/platform-dags.git
+    repo: ""                       # per installation: apps/dev/templates/airflow.yaml
     branch: deploy/dev
     rev: HEAD
     ref: deploy/dev
@@ -54,7 +54,7 @@ config:
     parallelism: 8
     load_examples: "False"
   api:
-    base_url: https://data-dev.pepper.io/airflow
+    base_url: ""                   # per installation: apps/dev/templates/airflow.yaml
   # Roles are read from LDAP at login only: short sessions, so a changed group applies the same day.
   api_auth:
     jwt_expiration_time: 28800     # seconds (8 h)

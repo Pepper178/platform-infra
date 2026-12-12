@@ -1,7 +1,7 @@
 # ArgoCD. Keys checked against .charts/argo-cd/values.yaml (chart 10.20.0, app v3.6.3).
-# Helm release name is `argocd` (make argocd + apps/dev/argo-cd.yaml), so objects are argocd-server etc.
+# Helm release name is `argocd` (make argocd + apps/dev/templates/argo-cd.yaml), so objects are argocd-server etc.
+# The hostname (global.domain, configs.cm.url) comes from that Application.
 global:
-  domain: data-dev.pepper.io
   image:
     repository: ghcr.io/pepper178/argocd
 configs:
@@ -10,7 +10,6 @@ configs:
     server.rootpath: /argocd
     server.basehref: /argocd
   cm:
-    url: https://data-dev.pepper.io/argocd
     admin.enabled: false # LDAP accounts only; break-glass = re-enable here or kubectl
     # LDAP login through the bundled Dex (its own login form). Groups are read at login, so logins last 8 hours.
     dex.config: |

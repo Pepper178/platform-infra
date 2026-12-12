@@ -1,5 +1,5 @@
 # nginx in front of the StarRocks FE web UI (sidecar in the FE pod, values/base/starrocks.yaml sidecars; route:
-# manifests/routing/starrocks.yaml). The FE has no base-path setting: its pages link to /system, /backend, /static/...
+# manifests/routing/templates/starrocks.yaml). The FE has no base-path setting: its pages link to /system, /backend, /static/...
 # at the root of the host, which is not StarRocks there, so under /starrocks every menu link was a 404 and the page had
 # no styles. Here those links get the /starrocks prefix. SQL (9030) does not pass through it.
 # After a change: kubectl -n starrocks delete pod starrocks-fe-0 (SQL is down for about a minute)

@@ -1,0 +1,2 @@
+# The platform's hostname, passed by the Application manifests-routing (apps/dev/templates/). Empty on purpose.
+host: ""

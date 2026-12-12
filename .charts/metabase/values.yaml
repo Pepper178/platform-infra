@@ -1,5 +1,5 @@
 # In-house Metabase chart (platform-infra/.charts/metabase). Overridden by values/base|dev/metabase.yaml.
-# Metabase (open-source edition) at https://<host>/metabase (route: manifests/routing/metabase.yaml, strips the
+# Metabase (open-source edition) at https://<host>/metabase (route: manifests/routing/templates/metabase.yaml, strips the
 # prefix). People log in with their LDAP username and password; Metabase groups follow the LDAP groups. Settings
 # given here become MB_* variables: the admin UI shows them read-only, Git is the source of truth.
 image:

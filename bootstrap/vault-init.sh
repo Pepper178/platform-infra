@@ -6,14 +6,15 @@
 #  - Unseal key + root token go to bootstrap/.vault-keys.json (gitignored). Back it up.
 # Interactive prompts (catalog fields with `prompt`, e.g. the GHCR read token) are skipped with a warning when stdin
 # is not a terminal. Written here, not from the catalog: the root CA (bootstrap/ca/) and the platform-dags git-sync
-# deploy key (created and registered with gh).
+# deploy key (created and registered with gh; only when DAGS_REPO_URL in platform.env is an SSH address).
 set -euo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 KEYS="$HERE/.vault-keys.json"
 CA_CRT="$HERE/ca/pepper-root-ca.crt"
 CA_KEY="$HERE/ca/pepper-root-ca.key"
-GH_OWNER="${GH_OWNER:-Pepper178}"
-DAGS_REPO="$GH_OWNER/platform-dags"
+source "$HERE/../scripts/platform-env.sh"
+DAGS_REPO="${DAGS_REPO_URL#*github.com[:/]}"; DAGS_REPO="${DAGS_REPO%.git}"
+GH_OWNER="${GH_OWNER:-${DAGS_REPO%%/*}}"
 GIT_SYNC_KEY_TITLE="airflow-git-sync-dev (read-only)"
 CATALOG="$HERE/secret_catalog.py"
 export GH_OWNER
@@ -110,10 +111,13 @@ if kv_exists pki/root-ca; then log "keep    platform/pki/root-ca"; else
 fi
 
 # ---------------------------------------------------------------- 5. git-sync deploy key (platform-dags)
-if kv_exists airflow/git-sync; then log "keep    platform/airflow/git-sync"; else
+if kv_exists airflow/git-sync; then log "keep    platform/airflow/git-sync"
+elif [[ "$DAGS_REPO_URL" == https://* ]]; then
+  printf '{"gitSshKey": "unused", "known_hosts": "unused"}' | kv_put_new airflow/git-sync   # public repo: no key needed
+else
   command -v gh >/dev/null || die "gh not found (needed to register the platform-dags deploy key)"
   tmp="$(mktemp -d)"; trap 'rm -rf -- "$tmp"' EXIT
-  ssh-keygen -q -t ed25519 -N '' -C "airflow-git-sync@data-dev" -f "$tmp/key"
+  ssh-keygen -q -t ed25519 -N '' -C "airflow-git-sync@$HOST" -f "$tmp/key"
   for id in $(gh repo deploy-key list -R "$DAGS_REPO" --json id,title -q ".[] | select(.title==\"$GIT_SYNC_KEY_TITLE\") | .id"); do
     gh repo deploy-key delete "$id" -R "$DAGS_REPO"
   done

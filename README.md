@@ -9,9 +9,9 @@ everything running in the cluster is declared here. Companion repos (same GitHub
   same DAGs; no Kubernetes, Vault, SSO or Ranger). For laptops, demos and DAG development.
 
 How to read this guide: [Architecture](#1-architecture) explains what runs and who gets in;
-[Installation-specific values](#3-installation-specific-values) explains the placeholders (`<host>`, `<org>`, ...) used
-everywhere; [Building the platform](#6-building-the-platform) builds it; the sections after that are for running and
-changing it. Bootstrap details (Make targets, DNS, root CA, users) are in [bootstrap/README.md](bootstrap/README.md).
+[Installation-specific values](#3-installation-specific-values) covers your hostname and the other settings (and
+the placeholders `<host>`, `<org>`, ... used everywhere); [Building the platform](#6-building-the-platform) builds it;
+the sections after that are for running and changing it. Bootstrap details (Make targets, DNS, root CA, users) are in [bootstrap/README.md](bootstrap/README.md).
 Section numbers and the contents list are generated: edit headings, then run `python3 scripts/md_toc.py`
 ([CI and conventions](#13-ci-and-conventions)).
 
@@ -35,8 +35,8 @@ Section numbers and the contents list are generated: edit headings, then run `py
   - [2.8 Moving to a company directory](#28-moving-to-a-company-directory)
   - [2.9 Limits](#29-limits)
 - [3. Installation-specific values](#3-installation-specific-values)
-  - [3.1 Placeholders](#31-placeholders)
-  - [3.2 Setting up a new installation](#32-setting-up-a-new-installation)
+  - [3.1 Settings of an installation](#31-settings-of-an-installation)
+  - [3.2 Setting up your own installation](#32-setting-up-your-own-installation)
 - [4. Repository layout](#4-repository-layout)
   - [4.1 Files and folders](#41-files-and-folders)
   - [4.2 Values layering](#42-values-layering)
@@ -276,7 +276,7 @@ scripts/ldap-user.sh sync                   # bring group changes to StarRocks n
   of an address, hence the port; a firewall in between must let it through). A person sees and edits only their own
   profile. To manage people and groups there, log in as `admin` (`scripts/vault-secret.sh get ldap/admin`); day to day
   use `scripts/ldap-user.sh`. Logins are rate-limited per client address (`login-ratelimit` in
-  `manifests/routing/middlewares.yaml`).
+  `manifests/routing/templates/middlewares.yaml`).
 
 ### 2.6 Adding a group
 
@@ -334,7 +334,7 @@ groups `group` with `member`), LDAPS host and its CA certificate, and three grou
 5. **People:** they already exist in the company directory. User names may differ from the lldap ones: check
    `scripts/ldap-user.sh list` against the company names; StarRocks SQL user names
    follow the new ones, Airflow and Metabase create new users (move saved Metabase questions to the new account).
-6. **Remove lldap:** `apps/dev/lldap.yaml`, `.charts/lldap/`, `values/*/lldap.yaml`, its `charts.lock.yaml` entry,
+6. **Remove lldap:** `apps/dev/templates/lldap.yaml`, `.charts/lldap/`, `values/*/lldap.yaml`, its `charts.lock.yaml` entry,
    its secrets (`manifests/secrets/ldap.yaml`), the entries `db/lldap` and `ldap/admin` in `bootstrap/secrets.yaml`,
    the `ldap` entry in the `platform-db` NetworkPolicy and in `pg-dump-nightly`, database `lldap` (after a final
    backup), `scripts/ldap-user.sh` (people are managed in the company's tools from then on). Keep `ldap/svc-*` in Vault
@@ -360,24 +360,50 @@ Do it in one maintenance window: between steps 2 and 5 people may not be able to
 
 ## 3. Installation-specific values
 
-### 3.1 Placeholders
+### 3.1 Settings of an installation
 
-These docs never hard-code an installation. They use the placeholders below; the actual values live in the files
-listed (find every use with `git grep -n '<current value>'`, in all three repos).
+No hostname is written in Git. What differs per installation is set once on the node, in `bootstrap/platform.env`
+(gitignored), written by `make -C bootstrap env HOST=<host>`:
 
-| Placeholder | Meaning | Set in |
+| Setting | Meaning | Default |
 |---|---|---|
-| `<org>` | GitHub owner of the three repos; images are `ghcr.io/<org>/<name>` (lower case) | `apps/dev/*.yaml` (`repoURL`), image repositories in `values/` and `manifests/`, `bootstrap/Makefile` (`SYSTEM_REGISTRY`), `bootstrap/argocd.sh`, `scripts/check-images.sh`, `.github/` (workflows, CODEOWNERS); platform-images `infra-tags.yaml` + workflows; platform-dags workflows |
-| `<host>` | The one hostname of the platform; every UI is `https://<host>/<service>` | `values/base/*.yaml`, `manifests/routing/`, `manifests/pki/` (host certificate, CoreDNS rewrite), `manifests/starrocks/`, `values/base/metabase.yaml` (`siteUrl`), `bootstrap/make-ca.sh`, `scripts/check-hosts.sh`, `.github/workflows/infra-pr.yml`; platform-dags `dbt/*/profiles.yml` |
-| `<node-ip>` | LAN address of the node (what `<host>` resolves to) | DNS / hosts files only ([bootstrap/README.md](bootstrap/README.md#2-dns)) |
-| `<data-dir>` | k3s data directory (images and local-path volumes) on the node's large disk | `bootstrap/Makefile` (`K3S_DATA_DIR`) |
-| root CA name | Subject of the self-made root CA | `bootstrap/make-ca.sh`, `manifests/pki/` |
+| `HOST` | The one hostname; every UI is `https://<host>/<service>`. A plain DNS name with a dot, no port or path. | required |
+| `REPO_URL` | This repo, as ArgoCD reads it. `https://...` = public repo, no credential; `git@...` = `make argocd` creates a read-only deploy key. | `origin` of your clone |
+| `DAGS_REPO_URL` | platform-dags, as Airflow's git-sync reads it (https or SSH, as above). | same owner as `REPO_URL` |
+| `REVISION` | Branch, tag or commit of this repo to deploy. | `main` |
+| `TITLE` | Heading of the front page; also names a new root CA (`<TITLE> Root CA`). | `Data platform` |
 
-### 3.2 Setting up a new installation
+How the values travel:
 
-Create the three repos under your owner, replace the values above (one PR per repo), then follow
-[Building the platform](#6-building-the-platform). Everything else (names of namespaces, buckets, catalogs, Vault
-paths, groups) is part of the platform design and stays as is.
+```
+bootstrap/platform.env ── make root ──► Application root (in the cluster) ──► chart apps/dev
+                                                                                 │ per Application
+              values of vendored charts (Airflow base_url, ArgoCD url, ...) ◄────┤ helm.valuesObject
+              manifests/routing, manifests/pki: {{ .Values.host }} ◄─────────────┘
+```
+
+**Change one:** `make env HOST=<new>` (other settings are kept), then `make root`; ArgoCD updates routes, certificates
+and every service. Afterwards point DNS at the node for the new name and restart StarRocks once, which reads its
+certificate only at start: `kubectl -n starrocks delete pod starrocks-fe-0`. What runs now:
+`kubectl -n argocd get app root -o jsonpath='{.spec.source.helm.valuesObject}'`.
+
+Other placeholders in these docs: `<node-ip>` is the LAN address of the node (DNS or hosts files only,
+[bootstrap/README.md](bootstrap/README.md#2-dns)); `<data-dir>` is the k3s data directory, `K3S_DATA_DIR` (default
+`/data/k3s`: `make cluster K3S_DATA_DIR=...`); `<org>` is the GitHub owner of the repos and images.
+
+### 3.2 Setting up your own installation
+
+1. **Just run it:** clone this repo, `make env HOST=<your host>` and follow [From scratch](#61-from-scratch). No fork, no
+   GitHub account and no token: the repos and images are public. Your cluster then follows this repo's `main`:
+   every merge here is deployed to it. Set `REVISION` to a commit to decide yourself when to update.
+2. **To change anything**, fork platform-infra (and platform-dags for your own pipelines, with its `deploy/dev` branch), clone
+   your fork and do the same: `REPO_URL` follows your clone. Images can keep coming from here.
+3. **Your own images:** fork platform-images too, then replace the image owner: `git grep -lI 'ghcr.io/<org>'` in
+   platform-infra and platform-dags, and the owner in platform-images (`infra-tags.yaml`, workflows). Private packages need a pull
+   token (`make registry`, and the prompt of `make vault-init`).
+
+Everything else (names of namespaces, buckets, catalogs, Vault paths, groups, the issuer `pepper-ca`) is part of the
+platform design and stays as is.
 
 <sub>[↑ Contents](#contents)</sub>
 
@@ -391,8 +417,8 @@ paths, groups) is part of the platform design and stays as is.
 | `.charts/<svc>/` | Vendored charts, pulled by `scripts/vendor-charts.sh`. The directory *is* the chart. | **no** (except the in-house charts `ranger`, `lldap`, `metabase`, `portal`: `type: local` in `charts.lock.yaml`) |
 | `values/base/<svc>.yaml` | Our settings on top of the chart's own `values.yaml`. Image **repositories** live here. | yes |
 | `values/dev/<svc>.yaml` | Environment overrides: image **tags**, resources. | yes |
-| `apps/dev/` | ArgoCD Applications (app-of-apps; `root.yaml` manages the rest). | yes |
-| `manifests/<area>/` | Plain manifests; one Application `manifests-<area>` per folder (kustomize when a `kustomization.yaml` exists). | yes |
+| `apps/dev/` | App-of-apps as a small Helm chart: one ArgoCD Application per file in `templates/` (`root.yaml` manages the rest), which hands out the settings of the installation ([Settings](#31-settings-of-an-installation)). | yes |
+| `manifests/<area>/` | Plain manifests; one Application `manifests-<area>` per folder (kustomize when a `kustomization.yaml` exists). `routing/` and `pki/` are small Helm charts (files in `templates/`), because they need the hostname. | yes |
 | `bootstrap/` | Makefile + scripts to build the platform on an empty machine ([bootstrap/README.md](bootstrap/README.md)). | yes |
 | `scripts/` | Tooling: vendoring, rendering, CI checks, sample data, `vault-secret.sh`, `pg-restore-check.sh`, `pg-restore.sh`, `vault-restore-check.sh`, `ldap-user.sh` (people and groups), `check-fe-log-secrets.sh`, `md_toc.py`. | yes |
 | `samples/olist/` | Sample-data schema. The data itself (`samples/.data/`) is never committed. | yes |
@@ -402,7 +428,8 @@ Service → namespace map (scripts and `make helm-up`): [scripts/namespaces.sh](
 
 ### 4.2 Values layering
 
-Every chart: `.charts/<svc>/values.yaml` → `values/base/<svc>.yaml` → `values/dev/<svc>.yaml`. ArgoCD Applications
+Every chart: `.charts/<svc>/values.yaml` → `values/base/<svc>.yaml` → `values/dev/<svc>.yaml` → the few values
+that hold the hostname, from `apps/dev/templates/<svc>.yaml`. ArgoCD Applications
 use multi-source with a `$values` ref to this repo. Manual deploy (only before ArgoCD exists, or for debugging):
 `make -C bootstrap helm-up SVC=<svc>`.
 
@@ -412,8 +439,8 @@ use multi-source with a `$values` ref to this repo. Manual deploy (only before A
 
 ### 5.1 Tools
 
-`kubectl`, `helm` **v3.22**, `yq` **v4** (mikefarah), `git`, `gh` (logged in, admin on the repos), `docker`, `jq`,
-`openssl`, `make`, `python3`. Cluster access: `export KUBECONFIG=/etc/rancher/k3s/k3s.yaml` on the node (or a copy
+`kubectl`, `helm` **v3.22**, `yq` **v4** (mikefarah), `git`, `docker`, `jq`, `openssl`, `make`,
+`python3` with PyYAML; `gh` (logged in, admin on the repos) only to push changes or use SSH repo addresses. Cluster access: `export KUBECONFIG=/etc/rancher/k3s/k3s.yaml` on the node (or a copy
 of it).
 
 ### 5.2 Client machines
@@ -431,16 +458,17 @@ Run from `bootstrap/` on the node. Total about 45 minutes, most of it ArgoCD rol
 
 | Step | Command | What it does |
 |---|---|---|
-| 1 | `make cluster` | Writes node pull credentials for GHCR (`make registry`, prompts for a GHCR read token), installs pinned k3s (Traefik disabled, data in `<data-dir>`, system images from GHCR). Needs sudo. |
+| 0 | `make env HOST=<host>` | Writes `platform.env`, the settings of this installation ([Settings](#31-settings-of-an-installation)). |
+| 1 | `make cluster` | Asks for a GHCR read token (`make registry`; only for private images, else press Enter), installs pinned k3s (Traefik disabled, data in `<data-dir>`, system images from GHCR). Needs sudo. |
 | 2 | `make ca` | Creates the root CA in `bootstrap/ca/` (gitignored). Never overwrites an existing CA: restore yours from the password manager before this step to keep it. |
-| 3 | `make argocd` | Installs ArgoCD and a read-only deploy key for this repo. |
+| 3 | `make argocd` | Installs ArgoCD; with an SSH `REPO_URL` also a read-only deploy key for this repo. |
 | 4 | `make root` | Applies the app-of-apps; ArgoCD deploys everything wave by wave and stops at Vault (wave 5). |
-| 5 | `make vault-init` | Initialises and unseals Vault, generates every secret, writes policies and roles, registers the platform-dags deploy key. Prompts for the GHCR read token. Safe to re-run (never overwrites). |
+| 5 | `make vault-init` | Initialises and unseals Vault, generates every secret, writes policies and roles; with an SSH `DAGS_REPO_URL` registers the platform-dags deploy key. Asks for the GHCR read token again (Enter if you have none). Safe to re-run (never overwrites). |
 | 6 | wait | All Applications Synced/Healthy: `kubectl -n argocd get applications`. |
 | 7 | `make seed-samples` | Loads the Olist sample data (needs a Kaggle token; [Sample data](#12-sample-data)). |
 | 8 | first user | Create yourself in LDAP: `scripts/ldap-user.sh add ...` ([Managing people](#25-managing-people)). |
 
-GHCR read token: a classic personal access token with **only** `read:packages`
+GHCR read token, only needed for private images: a classic personal access token with **only** `read:packages`
 (GitHub → Settings → Developer settings → Tokens (classic)). Keep it in your password manager.
 
 ### 6.2 What to keep safe
@@ -453,7 +481,7 @@ Both are gitignored and exist only on the node. Copy a Vault snapshot off the no
 
 Uninstall k3s **with its data dir** (`sudo K3S_DATA_DIR=<data-dir> /usr/local/bin/k3s-uninstall.sh`; without the
 variable the script removes only the default directory and the old volumes survive), move the old
-`.vault-keys.json` aside (it belongs to the old Vault), then steps 1–8 of [From scratch](#61-from-scratch). To keep the
+`.vault-keys.json` aside (it belongs to the old Vault), then steps 1–8 (`platform.env` is kept) of [From scratch](#61-from-scratch). To keep the
 old secrets instead, follow [Restore Vault](#116-restore-vault).
 
 ### 6.4 Stop, start and reboot
@@ -498,9 +526,10 @@ exact key names first**; never guess keys. Render locally: `scripts/render-chart
 1. Add it to `charts.lock.yaml`, vendor it, add its namespace to `scripts/namespaces.sh` and `manifests/namespaces/`.
 2. Mirror every image it uses into platform-images (`mirror/<name>/Dockerfile`), then use `ghcr.io/<org>/...` in `values/`.
 3. Write `values/base/<svc>.yaml` + `values/dev/<svc>.yaml`; disable bundled databases/Redis (one-Postgres rule).
-4. Add `apps/dev/<svc>.yaml` (copy an existing one; set `sync-wave`, namespace, `releaseName`).
+4. Add `apps/dev/templates/<svc>.yaml` (copy an existing one; set `sync-wave`, namespace, `releaseName`). If the app needs
+   its public URL, set it there under `valuesObject` with `{{ .Values.host }}`; CI refuses a literal hostname.
 5. Secrets: [Add a secret](#83-add-a-secret).
-6. Route: an IngressRoute in `manifests/routing/` under its own path (prefer the app's native base path; use a
+6. Route: an IngressRoute in `manifests/routing/templates/` under its own path (prefer the app's native base path; use a
    Traefik `stripPrefix` middleware only if the app has none). With `stripPrefix`, click through the UI: an app that
    links to the root of the host needs its links rewritten, as done for StarRocks (`manifests/starrocks/fe-ui-proxy.yaml`).
 7. Login: let it check LDAP itself: a bind account `svc-<name>` (`directory.serviceAccounts` and `ldapClients` in
@@ -697,8 +726,8 @@ start), lldap `ldap/admin` (administers the directory; `scripts/ldap-user.sh` us
 
 BI tool for everyone at `https://<host>/metabase` (open-source edition). Login: LDAP username and password; only
 members of a platform group may log in. Files: in-house chart `.charts/metabase/` (Deployment, `metabase-init`), values
-`values/base|dev/metabase.yaml`, app `apps/dev/metabase.yaml`, route
-`manifests/routing/metabase.yaml`, secrets `manifests/secrets/metabase.yaml`.
+`values/base|dev/metabase.yaml`, app `apps/dev/templates/metabase.yaml`, route
+`manifests/routing/templates/metabase.yaml`, secrets `manifests/secrets/metabase.yaml`.
 
 - **Settings in Git:** what the chart sets as `MB_*` variables (LDAP, site URL, site name `siteName`, database) is fixed; the admin UI
   shows it read-only. Change it in the values, PR, merge (Metabase restarts).
@@ -894,7 +923,7 @@ your group ([Who can read what](#102-who-can-read-what)).
 | "Clear password authentication is not supported over insecure channels" / SSL errors | SSL turned off on the *SSL* tab (leave it at the default), or the wrong CA file picked for *Verify server certificate* |
 | `No authentication was successful in the authentication chain : [ldap: ...]` | wrong password, or no such user in LDAP (`scripts/ldap-user.sh list`) |
 | Logged in, but `Access denied; you need ... privilege` | the user's group is not in Ranger yet (`scripts/ldap-user.sh sync`) or the group has no right on it ([Who can read what](#102-who-can-read-what)) |
-| Timeout | not on `<admin-cidr>`, or `<host>` does not resolve to the node |
+| Timeout | `<host>` does not resolve to the node, or a firewall blocks port 9030 |
 
 <sub>[↑ Contents](#contents)</sub>
 
@@ -1028,7 +1057,7 @@ to re-run), lands the marketing CSVs in `ldz/olist_marketing/*/load_date=<date>/
 | `charts-verify` | `.charts/` exactly matches `charts.lock.yaml` | `scripts/vendor-charts.sh && git status --porcelain .charts` |
 | `lint-template` | `helm lint`/`template` of every chart with values; kustomize build of `manifests/`; every image from `ghcr.io/<org>/`; kubeconform | `scripts/render-charts.sh && scripts/render-manifests.sh && scripts/check-images.sh` |
 | `gitleaks` | no secrets in the PR's commits | `docker run --rm -v "$PWD:/repo" -w /repo ghcr.io/gitleaks/gitleaks:v8.30.1 dir . --config .gitleaks.toml` |
-| `hosts` | `values/` references no host other than `<host>` (cluster-internal names allowed) | `scripts/check-hosts.sh` |
+| `hosts` | no hostname of an installation in Git: `values/` names only cluster-internal hosts, routes and certificates use `{{ .Values.host }}` | `scripts/check-hosts.sh` |
 | `docs` | READMEs: section numbers and contents lists up to date, every relative link and `#anchor` resolves | `python3 scripts/md_toc.py --check` |
 
 ### 13.2 Conventions
@@ -1076,7 +1105,7 @@ to re-run), lands the marketing CSVs in `ldz/olist_marketing/*/load_date=<date>/
 | `/silo` blank page | Use `/silo/` (Traefik redirects); the console only works with the trailing slash. |
 | Job `silo-access`: `the service account access key is taken by another user` | Silo still has a built-in user of that name (data from before LDAP login, or a restored volume). It no longer works anyway: `mc admin user remove <alias> <name>` as Silo root; the Job then creates the access key with the secret from Vault. |
 | A nightly Job (`vault-snapshot-nightly`, `pg-dump-nightly`) does not run any more, an old run stays active | Its pod got stuck in a node restart and `concurrencyPolicy: Forbid` blocks new runs. `kubectl -n <ns> delete job <old run>`. Jobs now have `activeDeadlineSeconds`, so new ones end by themselves. |
-| Admin route returns 403 | Your source address is outside `<admin-cidr>`; on the node itself, `<host>` must resolve to `<node-ip>`, not `127.0.0.1`. |
+| `root` shows `host is required` | The Application lost its settings, or was applied by hand: `make -C bootstrap root`. |
 
 ### 14.4 Airflow
 

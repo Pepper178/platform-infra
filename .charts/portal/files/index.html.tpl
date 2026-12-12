@@ -31,14 +31,14 @@
     <div class="cards">
       {{- range $c, $card := $section.cards }}
       {{- $tag := ternary "a" "div" (hasKey $card "url") }}
-      <{{ $tag }} class="card{{ if $card.facts }} wide{{ end }} c{{ $s }}-{{ $c }}"{{ with $card.url }} href="{{ . }}" target="_blank" rel="noopener"{{ end }}>
+      <{{ $tag }} class="card{{ if $card.facts }} wide{{ end }} c{{ $s }}-{{ $c }}"{{ with $card.url }} href="{{ tpl . $ }}" target="_blank" rel="noopener"{{ end }}>
         <span class="logo" aria-hidden="true">{{ $.Files.Get (printf "files/icons/%s.svg" $card.icon) | required (printf "no files/icons/%s.svg" $card.icon) | trim }}</span>
         <h3>{{ $card.name }}{{ if $card.url }}<span class="sr"> (opens in a new tab)</span>{{ end }}</h3>
         <p>{{ $card.description }}</p>
         {{- with $card.facts }}
         <dl>
           {{- range . }}
-          <div><dt>{{ .label }}</dt><dd>{{ .value }}</dd></div>
+          <div><dt>{{ .label }}</dt><dd>{{ tpl .value $ }}</dd></div>
           {{- end }}
         </dl>
         {{- end }}

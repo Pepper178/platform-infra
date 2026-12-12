@@ -8,6 +8,7 @@ resources: {}
 networkPolicy:
   clients: [ingress]           # namespaces that may open the page
 
+host: ""                       # the platform's hostname; `url` and fact values below may use {{ .Values.host }}
 title: Data platform
 intro: ""                      # one or two sentences under the title
 flow: []                       # steps of the data flow shown in the header: [{name, note}]

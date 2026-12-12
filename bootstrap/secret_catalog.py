@@ -97,7 +97,7 @@ def validate(cat):
             kinds = [x for x in ("random", "fernet", "prompt") if x in s]
             if len(kinds) != 1:
                 errs.append(f"{w} needs exactly one of random, fernet, prompt"); continue
-            allowed = {"random": {"random", "suffix"}, "fernet": {"fernet"}, "prompt": {"prompt", "hidden", "default"}}[kinds[0]]
+            allowed = {"random": {"random", "suffix"}, "fernet": {"fernet"}, "prompt": {"prompt", "hidden", "default", "optional"}}[kinds[0]]
             if set(s) - allowed:
                 errs.append(f"{w} unknown keys {sorted(set(s) - allowed)}")
             if "random" in s and not (isinstance(s["random"], int) and 16 <= s["random"] <= 128):
@@ -126,7 +126,7 @@ def ask(path, field, spec):
         sys.stderr.write(text + ": "); sys.stderr.flush()
         v = sys.stdin.readline().rstrip("\n")
     v = v or default
-    if not v:
+    if not v and not spec.get("optional"):
         die(f"platform/{path} {field}: empty value")
     return v
 

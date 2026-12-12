@@ -1,0 +1,29 @@
+{{- $_ := required "host is required (apps/dev passes it)" .Values.host }}
+# The one host certificate, served by Traefik as its default cert.
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: platform-host
+  namespace: ingress
+spec:
+  secretName: platform-host-tls
+  commonName: {{ .Values.host }}
+  dnsNames: ["{{ .Values.host }}"]
+  duration: 2160h      # 90 days
+  renewBefore: 720h    # 30 days
+  privateKey:
+    algorithm: RSA
+    size: 2048
+    rotationPolicy: Always
+  issuerRef:
+    kind: ClusterIssuer
+    name: pepper-ca
+---
+apiVersion: traefik.io/v1alpha1
+kind: TLSStore
+metadata:
+  name: default
+  namespace: ingress
+spec:
+  defaultCertificate:
+    secretName: platform-host-tls
