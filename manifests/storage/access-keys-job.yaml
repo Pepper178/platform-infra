@@ -1,0 +1,89 @@
+# PostSync: what the Silo chart cannot do once LDAP login is on. MinIO/Silo has either built-in users or LDAP, not both, so
+# the service users (polaris, starrocks, ...) are access keys of the root user, each limited by its own policy.
+#  - KEYS: one access key per service user: name=policy. Secret key from Vault silo/<name> (Secret silo-users), policy
+#    from values/base/silo.yaml (`policies`). Created if missing, otherwise secret and policy are set again, so a
+#    rotation or a changed policy applies on the next sync.
+#  - LDAP_GROUPS: what members of an LDAP group may do in the console: group=policy (one built-in policy per group).
+# Idempotent; never deletes a key. Uses the Silo root user (break-glass): managing keys is an admin operation.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: silo-access
+  namespace: storage
+data:
+  KEYS: >-
+    polaris=polaris-rw
+    starrocks=starrocks-rw
+    ldz-reader=ldz-read
+    ldz-writer=ldz-write
+    airflow=airflow-rw
+    pg-backup=backup-write
+    vault-backup=backup-write
+  LDAP_GROUPS: >-
+    platform-admins=consoleAdmin
+    data-engineers=readwrite
+  LDAP_GROUPS_DN: ou=groups,dc=platform,dc=local
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: silo-access
+  namespace: storage
+  annotations:
+    argocd.argoproj.io/hook: PostSync
+    argocd.argoproj.io/hook-delete-policy: BeforeHookCreation
+spec:
+  backoffLimit: 6
+  template:
+    spec:
+      restartPolicy: Never
+      securityContext: {runAsNonRoot: true, runAsUser: 1000, runAsGroup: 1000}
+      containers:
+        - name: mc
+          image: ghcr.io/pepper178/mc:RELEASE.2026-11-12T00-00-00Z-348f22e
+          env:
+            - {name: HOME, value: /tmp}
+            - name: SILO_USER
+              valueFrom: {secretKeyRef: {name: silo-root, key: rootUser}}
+            - name: SILO_PASSWORD
+              valueFrom: {secretKeyRef: {name: silo-root, key: rootPassword}}
+          envFrom:
+            - configMapRef: {name: silo-access}
+          command: [sh, -cu]
+          args:
+            - |
+              export MC_HOST_silo="http://${SILO_USER}:${SILO_PASSWORD}@silo.storage:9000"
+              key() { # <name> <policy>: create or update one access key; output is dropped (create prints the secret)
+                secret=""; read -r secret < "/keys/$1" || [ -n "$secret" ] || return 1
+                mc admin policy info silo "$2" --policy-file /tmp/policy.json >/dev/null 2>/tmp/err || return 1
+                if mc admin accesskey info silo "$1" >/dev/null 2>&1; then
+                  mc admin accesskey edit silo "$1" --secret-key "$secret" --policy /tmp/policy.json >/dev/null 2>/tmp/err && how="updated"
+                else
+                  mc admin accesskey create silo/ --access-key "$1" --secret-key "$secret" --policy /tmp/policy.json --name "$1" >/dev/null 2>/tmp/err && how="created"
+                fi
+              }
+              for kv in $KEYS; do
+                # retry: Silo (re)starting, policies not created yet by the chart's job, NetworkPolicy start-up delay
+                i=0; until key "${kv%%=*}" "${kv#*=}"; do
+                  i=$((i + 1)); [ "$i" -lt 90 ] || { echo "access key ${kv%%=*} failed:"; read -r l < /tmp/err; echo "$l"; exit 1; }; sleep 4
+                done
+                echo "access key ${kv%%=*}: $how (policy ${kv#*=})"
+              done
+              for kv in $LDAP_GROUPS; do
+                dn="cn=${kv%%=*},$LDAP_GROUPS_DN"
+                for p in consoleAdmin readwrite readonly writeonly diagnostics; do   # exactly the listed one
+                  [ "$p" = "${kv#*=}" ] || mc idp ldap policy detach silo "$p" --group "$dn" >/dev/null 2>&1
+                done
+                out="$(mc idp ldap policy attach silo "${kv#*=}" --group "$dn" 2>&1)" || case "$out" in
+                  *"already in effect"*) ;;
+                  *) echo "$out"; exit 1 ;;
+                esac
+                echo "LDAP group ${kv%%=*}: ${kv#*=}"
+              done
+          volumeMounts:
+            - {name: keys, mountPath: /keys, readOnly: true}
+          resources:
+            requests: {cpu: 50m, memory: 64Mi}
+      volumes:
+        - name: keys
+          secret: {secretName: silo-users}

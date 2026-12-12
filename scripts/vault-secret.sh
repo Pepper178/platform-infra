@@ -85,7 +85,7 @@ advice() {
     starrocks/dbt)        echo "Re-sync manifests-starrocks (starrocks-init sets the password); Airflow task pods read it at start." ;;
     polaris/starrocks|silo/starrocks|silo/ldz-reader)
                           echo "Change the source system first (Polaris principal / Silo user), then re-sync manifests-starrocks (catalogs are recreated)." ;;
-    silo/*)               echo "Re-sync app silo (user provisioning), then restart/re-sync the consumers." ;;
+    silo/*)               echo "Re-sync app manifests-storage (Job silo-access sets the key), then restart/re-sync the consumers." ;;
     keycloak/clients/*|keycloak/usersync)
                           echo "Re-sync manifests-keycloak (keycloak-config-cli writes the client secret into Keycloak), then restart the consumers." ;;
     ranger/plugins)       echo "Re-sync app ranger (ranger-init sets the plugin password), then restart starrocks-fe-0." ;;
@@ -94,6 +94,7 @@ advice() {
     ldap/svc-starrocks)   echo "Re-sync the lldap app (ldap-init sets it in lldap), then re-sync manifests-starrocks (security integration ldap is recreated)." ;;
     ldap/svc-metabase)    echo "Re-sync the lldap app (ldap-init sets it in lldap), then: kubectl -n metabase rollout restart deploy/metabase" ;;
     ldap/svc-ranger)      echo "Re-sync the lldap app (ldap-init sets it in lldap), then: kubectl -n ranger rollout restart deploy/ranger-admin" ;;
+    ldap/svc-silo)        echo "Re-sync the lldap app (ldap-init sets it in lldap), then: kubectl -n storage rollout restart deploy/silo" ;;
     ldap/svc-vault)       echo "Re-sync the lldap app (ldap-init sets it in lldap), then: make -C bootstrap vault-init (Vault's LDAP login stores it)." ;;
     starrocks/metabase)   echo "Re-sync manifests-starrocks (sets the password), then re-sync the metabase app (metabase-init updates the connections)." ;;
     metabase/core)        echo "Metabase encrypts stored connection details with this key: rotate it with Metabase's rotate-encryption-key command (Metabase docs), never only here." ;;
