@@ -606,13 +606,14 @@ secret is added the same way, whether it is generated or given to you:**
 
 1. **List it in the catalog** [`bootstrap/secrets.yaml`](bootstrap/secrets.yaml) (the format is at the top of the file):
    ```yaml
-   foo/db:  {fields: {username: foo, password: {random: 32}}}              # generated
+   foo/db:  {fields: {username: foo, password: {random: 32}}, readers: [foo]}   # generated
    foo/api:                                                                # given to you
      help: "Vendor API key: foo.example.com -> Settings -> API keys"
      fields: {api_key: {prompt: "API key"}}
-     readers: [airflow]                                                    # other namespaces that read it
+     readers: [airflow]                                                    # airflow reads it too
    ```
-   Paths under `platform/foo/*` are readable by namespace `foo` automatically; `readers` lists only the others.
+   A namespace named in any `readers` gets a Vault login and may read its own area `platform/<ns>/*` plus the paths
+   that name it. So a **new** namespace must be named once (`readers: [foo]` above); after that, list only the others.
    Check: `python3 bootstrap/secret_catalog.py check`.
 2. **Deliver it:** in `manifests/secrets/foo.yaml` add an `ExternalSecret` (copy one from another file):
    `remoteRef: {key: foo/api, property: api_key}` → Secret `foo-api`, key `api_key`. Reference that Secret in the
