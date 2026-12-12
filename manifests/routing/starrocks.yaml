@@ -37,6 +37,6 @@ spec:
       middlewares:
         - {name: strip-starrocks, namespace: starrocks}
       services:
-        - name: starrocks-fe-service
-          port: 8030
+        - name: starrocks-ui-proxy       # nginx sidecar that adds /starrocks to the UI's links (manifests/starrocks/fe-ui-proxy.yaml)
+          port: 8031
   tls: {}

@@ -31,11 +31,26 @@ starrocks:
       - {name: pepper-ca, mountPath: /pepper-ca/ca.crt, subPath: ca.crt}   # chart renders subPath unquoted; an empty one becomes null
       # Ranger plugin (task 12): conf/ is on the FE classpath, where the plugin looks for ranger-starrocks-*.xml
       - {name: ranger-starrocks-audit, mountPath: /opt/starrocks/fe/conf/ranger-starrocks-audit.xml, subPath: ranger-starrocks-audit.xml}
+      - {name: starrocks-ui-proxy, mountPath: /ui-proxy/default.conf, subPath: default.conf}   # used by the ui-proxy sidecar
     secrets:
       - {name: ranger-starrocks-security, mountPath: /opt/starrocks/fe/conf/ranger-starrocks-security.xml, subPath: ranger-starrocks-security.xml}
       - {name: starrocks-fe-tls, mountPath: /tls/keystore.p12, subPath: keystore.p12}   # manifests/starrocks/fe-tls-cert.yaml
     emptyDirs:
       - {name: truststore, mountPath: /truststore}
+      - {name: ui-proxy-tmp, mountPath: /ui-proxy-tmp}
+    # nginx in front of the web UI: adds the /starrocks prefix to its links (manifests/starrocks/fe-ui-proxy.yaml).
+    # No readinessProbe on purpose: a UI problem must not take the pod, and SQL with it, out of service.
+    sidecars:
+      - name: ui-proxy
+        image: ghcr.io/pepper178/nginx:1.31.7-alpine-slim-d882805
+        ports: [{name: ui-proxy, containerPort: 8031}]
+        securityContext: {allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: {drop: [ALL]}}
+        volumeMounts:
+          - {name: starrocks-ui-proxy, mountPath: /etc/nginx/conf.d/default.conf, subPath: default.conf, readOnly: true}
+          - {name: ui-proxy-tmp, mountPath: /tmp}
+        resources:
+          requests: {cpu: 10m, memory: 16Mi}
+          limits: {memory: 128Mi}
     # JVM truststore = JDK cacerts + Pepper Root CA (HTTPS/LDAPS to anything with a certificate of our CA).
     initContainers:
       - name: truststore
