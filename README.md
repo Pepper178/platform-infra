@@ -546,7 +546,7 @@ pods as a normal Kubernetes Secret.
 
 ```
 bootstrap/secrets.yaml (catalog)  Vault (KV v2, mount "platform")         External Secrets (per namespace)      pod
-  + make vault-init               platform/db/airflow               ──►   ExternalSecret "airflow-metadata" ──► env / file
+  + vault-sync / vault-init       platform/db/airflow               ──►   ExternalSecret "airflow-metadata" ──► env / file
 creates the value once     ──►      {username, password}                  writes Secret "airflow-metadata"
                                   Vault policy "airflow" decides which
                                   paths namespace airflow may read
@@ -562,10 +562,18 @@ creates the value once     ──►      {username, password}                  
   "copy field X of path Y into Secret Z, key K" and refreshes it on its `refreshInterval`.
 - **Access control:** the Vault policy of a namespace allows `platform/<namespace>/*` plus every catalog path that lists
   the namespace in `readers`. A namespace cannot read another namespace's secrets.
-- **Generation:** `make vault-init` creates every catalog path that does not exist yet (random values generated,
-  `prompt` values asked at the terminal) and never changes an existing one. That is why it is safe to re-run. Two
-  values are written by code instead: the root CA (from `bootstrap/ca/`) and the platform-dags git-sync deploy key
-  (created and registered with `gh`).
+- **Generation:** two things apply the catalog, with the same result. Both create missing paths and missing fields and
+  rewrite the access rules; neither ever changes an existing value:
+  - the Job **`vault-sync`** (namespace `vault`), run by ArgoCD after **every merge** that changes the catalog. It
+    cannot type `prompt` values: its log says `WAIT <path>: <field> must be typed by a person`. Its Vault login sees
+    field names but cannot read a value. It can write the namespaces' access rules, so whoever can merge to `main`
+    decides who reads what: review changes of `readers`;
+  - **`make vault-init`**: the first setup, and whenever a `prompt` value is missing (asks at the terminal). It also
+    writes two values that are not generated: the root CA (from `bootstrap/ca/`) and the platform-dags git-sync deploy
+    key (created and registered with `gh`).
+- **Nothing is deleted:** removing a catalog entry leaves its path (and, when it was a namespace's last one, that
+  namespace's policy) in Vault. Remove them by hand: `vault kv metadata delete -mount=platform <path>`,
+  `vault policy delete <ns>`.
 - **CI** (`infra-pr`) checks that every ExternalSecret reads a path and field listed in the catalog, from a namespace
   allowed to read it: `python3 bootstrap/secret_catalog.py check .rendered` after `scripts/render-charts.sh` and
   `scripts/render-manifests.sh`.
@@ -581,7 +589,7 @@ ExternalSecret that reads the path and prints who uses it and what to do next.
 | `scripts/vault-secret.sh get <path> [<field>]` | show the values (all fields, or one raw value: `... \| xclip -selection clipboard`) |
 | `scripts/vault-secret.sh fields <path>` | field names only |
 | `scripts/vault-secret.sh refs <path>` | who uses `platform/<path>`: ExternalSecrets, Secrets, workloads; what applies a change |
-| `scripts/vault-secret.sh change <path> <field> [--type] [--length N]` | new value, synced to Kubernetes. The catalog decides where it comes from: a `random`/`fernet` field is **generated** by its rule (`--length` overrides the length); any other field (`prompt`, fixed, not in the catalog) is **typed** at a hidden prompt, twice, or piped on stdin. `--type` types a value for a generated field (a password you choose). |
+| `scripts/vault-secret.sh change <path> <field> [--type] [--length N]` | new value, synced to Kubernetes. The catalog decides where it comes from: a `random`/`fernet` field is **generated** by its rule (`--length` overrides the length); a `prompt` or fixed field is **typed** at a hidden prompt, twice, or piped on stdin. `--type` types a value for a generated field (a password you choose). Existing fields of catalog paths only: new ones are [added](#83-add-a-secret). |
 
 `<path>` is relative to the mount, e.g. `db/airflow`, `keycloak/clients/argocd`. Break-glass paths (set once at a
 service's first start) are refused unless `FORCE=1` (see [Rotate a secret](#84-rotate-a-secret)).
@@ -606,13 +614,16 @@ secret is added the same way, whether it is generated or given to you:**
    ```
    Paths under `platform/foo/*` are readable by namespace `foo` automatically; `readers` lists only the others.
    Check: `python3 bootstrap/secret_catalog.py check`.
-2. **Create it:** `make -C bootstrap vault-init` in a terminal. It generates the random values, asks you for the
-   `prompt` ones (input hidden), rewrites the policies and changes nothing that exists. A new installation does the
-   same, so nothing is forgotten.
-3. **Deliver it:** in `manifests/secrets/foo.yaml` add an `ExternalSecret` (copy one from another file):
+2. **Deliver it:** in `manifests/secrets/foo.yaml` add an `ExternalSecret` (copy one from another file):
    `remoteRef: {key: foo/api, property: api_key}` → Secret `foo-api`, key `api_key`. Reference that Secret in the
-   chart values (`valueFrom.secretKeyRef` / `existingSecret`). PR (CI checks it against the catalog), merge. Check:
-   `scripts/vault-secret.sh refs foo/api`.
+   chart values (`valueFrom.secretKeyRef` / `existingSecret`).
+3. **PR, merge.** CI checks the catalog against the ExternalSecrets; ArgoCD then runs `vault-sync`, which creates the
+   generated values and the access rules. See what it did: `kubectl -n vault logs job/vault-sync`.
+4. **Only for `prompt` values:** `make -C bootstrap vault-init` in a terminal asks for them (input hidden). Until then
+   the ExternalSecret shows `SecretSyncedError`.
+
+Check: `scripts/vault-secret.sh refs foo/api`. A new **field** of an existing path works the same way: add it to the
+entry; the existing fields keep their values.
 
 Changing a value later is [Rotate a secret](#84-rotate-a-secret), not this.
 

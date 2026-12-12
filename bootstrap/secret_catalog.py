@@ -1,10 +1,12 @@
 #!/usr/bin/env python3
-"""Read bootstrap/secrets.yaml, the catalog of every platform secret. Used by vault-init.sh and vault-secret.sh.
+"""Read bootstrap/secrets.yaml, the catalog of every platform secret. Used by vault-init.sh,
+vault_sync.py (Job vault-sync) and vault-secret.sh.
 
   secret_catalog.py check [<rendered-dir>]       validate the catalog; with a directory of rendered manifests, also
                                                  check every ExternalSecret: path listed, field listed, namespace may read it
-  secret_catalog.py to-create                    "<path> auto|prompt" for every path vault-init creates
-  secret_catalog.py value <path>                 JSON for a new path (prompts on the terminal for `prompt` fields)
+  secret_catalog.py to-create                    every path with fields (what vault-init creates or completes)
+  secret_catalog.py value <path> [<have>]        JSON of the fields to write (prompts on the terminal for `prompt` fields);
+                                                 <have>: comma-separated fields that exist already, left out
   secret_catalog.py policies                     "<namespace> <path pattern>" for every Vault policy rule
   secret_catalog.py source <path> <field>        "generate" (random/fernet in the catalog) or "type" (anything else)
   secret_catalog.py generate <path> <field> [N]  a new value by the field's rule (random of N chars if not listed)
@@ -27,6 +29,8 @@ CATALOG = Path(os.environ.get("SECRET_CATALOG", Path(__file__).resolve().parent 
 ALNUM = string.ascii_letters + string.digits
 PATH_RE = re.compile(r"^[a-z0-9_-]+(/[a-z0-9_.-]+)+$")
 WILD_RE = re.compile(r"^[a-z0-9_-]+(/[a-z0-9_.-]+)*/\*$")
+# Vault policies/roles that are not per namespace: a reader must never overwrite them.
+RESERVED = {"root", "default", "default-ceiling", "vault-sync", "vault-snapshot", "vault-admin", "polaris-bootstrap"}
 NS_RE = re.compile(r"^[a-z0-9]([-a-z0-9]*[a-z0-9])?$")
 
 
@@ -73,6 +77,8 @@ def validate(cat):
         r = e.get("readers", [])
         if not isinstance(r, list) or not all(isinstance(n, str) and (n == "*" or NS_RE.match(n)) for n in r):
             errs.append(f"{where} readers must be a list of namespaces or \"*\"")
+        elif RESERVED & set(r):
+            errs.append(f"{where} {sorted(RESERVED & set(r))} is the name of a Vault policy, not a namespace")
         f = e.get("fields")
         if f is None:
             if "help" in e: errs.append(f"{where} help without fields")
@@ -125,11 +131,11 @@ def ask(path, field, spec):
     return v
 
 
-def value(cat, path):
+def value(cat, path, have=()):
     e = cat.get(path)
     if not e or "fields" not in e:
         die(f"platform/{path}: not in the catalog with fields")
-    fields = e["fields"]
+    fields = {k: s for k, s in e["fields"].items() if k not in have}
     if any(isinstance(s, dict) and "prompt" in s for s in fields.values()):
         if not sys.stdin.isatty():
             die(f"platform/{path}: needs a person to type values (run in a terminal)", 3)
@@ -155,6 +161,10 @@ def policies(cat):
             if ("*" in r or ns in r) and p not in pol[ns]:
                 pol[ns].append(p)
     return pol
+
+
+def hcl(patterns):
+    return "".join(f'path "platform/data/{p}" {{ capabilities = ["read"] }}\n' for p in patterns)
 
 
 def may_read(pol, ns, key):
@@ -208,12 +218,9 @@ def main(argv):
             msg += f", {n} ExternalSecret references OK"
         print(f"secret-catalog: OK: {msg}")
     elif cmd == "to-create":
-        for p, e in cat.items():
-            if "fields" in e:
-                prompt = any(isinstance(s, dict) and "prompt" in s for s in e["fields"].values())
-                print(p, "prompt" if prompt else "auto")
-    elif cmd == "value" and len(args) == 1:
-        print(json.dumps(value(cat, args[0])))
+        print("\n".join(p for p, e in cat.items() if "fields" in e))
+    elif cmd == "value" and len(args) in (1, 2):
+        print(json.dumps(value(cat, args[0], set(args[1].split(",")) if len(args) == 2 else ())))
     elif cmd == "policies":
         for ns, pats in policies(cat).items():
             for p in pats:

@@ -34,13 +34,20 @@ kv_exists() { printf 'vault kv metadata get -mount=platform %s >/dev/null 2>&1\n
 
 # kv_put_new <path> <json-on-stdin>: write only if the path does not exist yet.
 kv_put_new() { if kv_exists "$1"; then log "keep    platform/$1"; cat >/dev/null; else kv_put "$1"; fi; }
-# kv_put <path> <json-on-stdin>: write unconditionally (callers check kv_exists first).
+# kv_fields <path>: field names, comma separated (no values); fails when the path's latest version is deleted.
+kv_fields() {
+  local out
+  out="$(printf 'vault read -format=json platform/subkeys/%s\n' "$1" | vsh 2>/dev/null)" || return 1
+  jq -er '.data.subkeys // {} | keys | join(",")' <<<"$out"
+}
+# kv_put <path> [put|patch] <json-on-stdin>: put = new path, patch = add these fields (callers check what exists).
 kv_put() {
-  local path="$1" json
+  local path="$1" verb="${2:-put}" cas="" json
+  [[ "$verb" == put ]] && cas="-cas=0"   # refused by Vault if the path exists after all
   json="$(cat)"
   [[ -n "$json" ]] || die "no data for platform/$path"
-  printf "vault kv put -mount=platform %s - >/dev/null <<'__JSON__'\n%s\n__JSON__\n" "$path" "$json" | vsh
-  log "created platform/$path"
+  printf "vault kv %s %s -mount=platform %s - >/dev/null <<'__JSON__'\n%s\n__JSON__\n" "$verb" "$cas" "$path" "$json" | vsh
+  if [[ "$verb" == patch ]]; then log "added   platform/$path: $(jq -r 'keys | join(", ")' <<<"$json")"; else log "created platform/$path"; fi
 }
 
 # JSON from env vars named on the command line: j key1=ENV1 key2=ENV2 ...
@@ -78,14 +85,21 @@ log "kv-v2 at platform/, kubernetes auth configured"
 # ---------------------------------------------------------------- 3. secrets from the catalog
 # Every bootstrap/secrets.yaml path with fields: random values generated, `prompt` fields typed at the terminal.
 # The list comes in on fd 3, so stdin stays the terminal for the prompts.
-while read -r path kind <&3; do
-  if kv_exists "$path"; then log "keep    platform/$path"; continue; fi
-  if [[ "$kind" == prompt && ! -t 0 ]]; then
-    log "WARN    platform/$path missing; it needs typed values and this is not a terminal. Re-run 'make vault-init' in a terminal."
+# A path that exists only gets the fields it misses; existing values are never changed (only field names are read).
+while read -r path <&3; do
+  have="" verb=put
+  if kv_exists "$path"; then
+    verb=patch
+    have="$(kv_fields "$path")" || { log "keep    platform/$path (deleted in Vault: restore it)"; continue; }
+  fi
+  rc=0; json="$(python3 "$CATALOG" value "$path" "$have")" || rc=$?
+  if [[ $rc == 3 ]]; then
+    log "WARN    platform/$path needs typed values and this is not a terminal. Re-run 'make vault-init' in a terminal."
     continue
   fi
-  json="$(python3 "$CATALOG" value "$path")"
-  printf '%s' "$json" | kv_put "$path"; unset json
+  [[ $rc == 0 ]] || exit "$rc"
+  if [[ "$json" == "{}" ]]; then log "keep    platform/$path"; continue; fi
+  printf '%s' "$json" | kv_put "$path" "$verb"; unset json
 done 3< <(python3 "$CATALOG" to-create)
 
 # ---------------------------------------------------------------- 4. root CA
@@ -140,5 +154,21 @@ log "policy+role polaris-bootstrap (write-back)"
   printf 'vault write auth/kubernetes/role/vault-snapshot bound_service_account_names=vault-snapshot bound_service_account_namespaces=vault policies=vault-snapshot audience=vault ttl=15m >/dev/null\n'
 } | vsh
 log "policy+role vault-snapshot"
+
+# Job vault-sync (namespace vault) applies the catalog after every merge (manifests/vault/vault-sync-job.yaml). It may
+# create paths, add fields and list field names (subkeys), but not read a value. It writes the per-namespace policies
+# and roles; the exact paths denied below win over "+", so it cannot touch the special ones (or its own).
+{ printf "vault policy write vault-sync - >/dev/null <<'__HCL__'\n"
+  printf 'path "platform/data/*" { capabilities = ["create", "patch"] }\n'
+  printf 'path "platform/subkeys/*" { capabilities = ["read"] }\n'
+  printf 'path "sys/policies/acl/+" { capabilities = ["create", "read", "update"] }\n'
+  printf 'path "auth/kubernetes/role/+" { capabilities = ["create", "read", "update"] }\n'
+  for n in default default-ceiling vault-sync vault-snapshot vault-admin polaris-bootstrap; do
+    printf 'path "sys/policies/acl/%s" { capabilities = ["deny"] }\npath "auth/kubernetes/role/%s" { capabilities = ["deny"] }\n' "$n" "$n"
+  done
+  printf '__HCL__\n'
+  printf 'vault write auth/kubernetes/role/vault-sync bound_service_account_names=vault-sync bound_service_account_namespaces=vault policies=vault-sync audience=vault ttl=10m >/dev/null\n'
+} | vsh
+log "policy+role vault-sync"
 
 log "done."
