@@ -1,4 +1,4 @@
-# Airflow 3.2.2 (chart 1.22.0), KubernetesExecutor, Keycloak login. Keys checked against .charts/airflow/values.yaml.
+# Airflow 3.2.2 (chart 1.22.0), KubernetesExecutor, LDAP login. Keys checked against .charts/airflow/values.yaml.
 # DAGs: git-sync of platform-dags branch deploy/dev (subPath dags); dbt runs via Cosmos from /opt/dbt-venv.
 executor: KubernetesExecutor
 
@@ -15,7 +15,7 @@ postgresql: {enabled: false}
 pgbouncer: {enabled: false}
 redis: {enabled: false}
 statsd: {enabled: false}
-createUserJob: {enabled: false}      # no FAB users: people log in through Keycloak
+createUserJob: {enabled: false}      # no local users: people log in with their LDAP account
 triggerer:
   persistence: {enabled: false}      # logs go to s3://airflow-logs (remote logging)
 # DB migrations as an ArgoCD Sync hook. The chart's default (Helm post-install hook = ArgoCD PostSync) deadlocks:
@@ -50,15 +50,16 @@ dags:
 
 config:
   core:
-    auth_manager: airflow.providers.keycloak.auth_manager.keycloak_auth_manager.KeycloakAuthManager
+    auth_manager: airflow.providers.fab.auth_manager.fab_auth_manager.FabAuthManager
     parallelism: 8
     load_examples: "False"
   api:
     base_url: https://data-dev.pepper.io/airflow
-  keycloak_auth_manager:
-    client_id: airflow
-    realm: pepper
-    server_url: https://data-dev.pepper.io/auth/   # trailing slash: python-keycloak urljoin()s its paths
+  # Roles are read from LDAP at login only: short sessions, so a changed group applies the same day.
+  api_auth:
+    jwt_expiration_time: 28800     # seconds (8 h)
+  fab:
+    session_lifetime_minutes: 480
   logging:
     remote_logging: "True"
     remote_base_log_folder: s3://airflow-logs
@@ -67,23 +68,44 @@ config:
     delete_worker_pods: "True"
     delete_worker_pods_on_failure: "False"
 
-# All Airflow pods: trust Pepper Root CA (Keycloak on the public URL), Keycloak client secret, log connection.
-volumes:
-  - name: pepper-ca
-    configMap: {name: pepper-ca}
-volumeMounts:
-  - {name: pepper-ca, mountPath: /etc/pepper-ca, readOnly: true}
+# All Airflow pods: log connection.
 env:
-  - {name: REQUESTS_CA_BUNDLE, value: /etc/pepper-ca/ca.crt}
-  - {name: SSL_CERT_FILE, value: /etc/pepper-ca/ca.crt}
   - {name: FORWARDED_ALLOW_IPS, value: "*"}
 extraEnvFrom: |
   - secretRef:
-      name: airflow-runtime        # AIRFLOW__KEYCLOAK_AUTH_MANAGER__CLIENT_SECRET, AIRFLOW_CONN_SILO_LOGS
+      name: airflow-runtime        # AIRFLOW_CONN_SILO_LOGS
 
-# Behind Traefik: trust X-Forwarded-Proto so login redirect URIs are https (with FORWARDED_ALLOW_IPS above).
+# Behind Traefik: trust X-Forwarded-Proto so redirects are https (with FORWARDED_ALLOW_IPS above).
 apiServer:
   args: ["bash", "-c", "exec airflow api-server --proxy-headers"]
+  env:
+    - name: LDAP_BIND_PASSWORD
+      valueFrom: {secretKeyRef: {name: airflow-ldap, key: password}}   # Vault ldap/svc-airflow
+  # webserver_config.py (Flask AppBuilder): LDAP username + password, group -> Airflow role at every login.
+  apiServerConfig: |
+    import os
+
+    import ldap.filter  # noqa: F401  FAB provider 3.6.4 uses ldap.filter without importing it: every login is a 500
+    from flask_appbuilder.const import AUTH_LDAP
+
+    WTF_CSRF_ENABLED = True
+    AUTH_TYPE = AUTH_LDAP
+    AUTH_LDAP_SERVER = "ldap://lldap.ldap:3890"
+    AUTH_LDAP_BIND_USER = "uid=svc-airflow,ou=people,dc=platform,dc=local"
+    AUTH_LDAP_BIND_PASSWORD = os.environ.get("LDAP_BIND_PASSWORD", "")
+    AUTH_LDAP_SEARCH = "ou=people,dc=platform,dc=local"
+
+    _GROUPS = "ou=groups,dc=platform,dc=local"
+    AUTH_ROLES_MAPPING = {
+        f"cn=platform-admins,{_GROUPS}": ["Admin"],
+        f"cn=data-engineers,{_GROUPS}": ["User"],     # see everything, trigger/edit DAGs; no connections/variables
+        f"cn=analysts,{_GROUPS}": ["Viewer"],
+    }
+    # only members of a mapped group can log in
+    AUTH_LDAP_SEARCH_FILTER = "(|" + "".join(f"(memberOf={dn})" for dn in AUTH_ROLES_MAPPING) + ")"
+    AUTH_ROLES_SYNC_AT_LOGIN = True
+    AUTH_USER_REGISTRATION = True               # the Airflow user is created at the first login
+    AUTH_USER_REGISTRATION_ROLE = "Public"      # no rights of its own
 
 # KubernetesExecutor task pods (dbt runs here)
 workers:

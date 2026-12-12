@@ -160,7 +160,7 @@ Section numbers and the contents list are generated: edit headings, then run `py
 |---|---|---|---|---|
 | `/auth/realms/<realm>/account` | Keycloak | own account | own account | own account |
 | `/argocd` | Keycloak SSO | admin | read-only | no access |
-| `/airflow` | Keycloak SSO | Admin | User (trigger/edit DAGs) | Viewer |
+| `/airflow` | LDAP login | Admin | User (trigger/edit DAGs) | Viewer |
 | `/silo/` (admin network) | LDAP login | `consoleAdmin` | `readwrite` | no access |
 | `/metabase` | LDAP username + password | Metabase admin | Data Engineers | Analysts (all see `cube`, `rpt`) |
 | `/ranger` (admin network) | break-glass `admin` only (no SSO in Ranger 2.9) | | | |
@@ -223,7 +223,7 @@ rights as an individual (except the system accounts in [System and service accou
 | Service | The person types their password into | The password is checked by | Groups come from | Rights defined in |
 |---|---|---|---|---|
 | ArgoCD `/argocd` | Keycloak login page | Keycloak → LDAP | Keycloak token (`groups` claim) | `values/base/argo-cd.yaml` `configs.rbac` |
-| Airflow `/airflow` | Keycloak login page | Keycloak → LDAP | Keycloak (client roles of `airflow` per group) | realm file `groups[].clientRoles.airflow`; permissions by `airflow-keycloak-authz` |
+| Airflow `/airflow` | Airflow login page | Airflow → LDAP | LDAP groups, mapped to Airflow roles at each login (sessions last 8 hours); people in no mapped group cannot log in | `AUTH_ROLES_MAPPING` in `values/base/airflow.yaml` |
 | Silo `/silo/` | Silo console login page | Silo → LDAP | LDAP groups, looked up at login; people in no listed group cannot log in | `LDAP_GROUPS` in `manifests/storage/access-keys-job.yaml` (group → built-in policy) |
 | StarRocks SQL `<host>:9030` | DBeaver (StarRocks connection; TLS) | StarRocks → LDAP (security integration `ldap`) | Ranger userstore (`ranger-usersync` reads LDAP) | Ranger policies `.charts/ranger/files/policies/*.json` |
 | Metabase `/metabase` | Metabase login page | Metabase → LDAP | LDAP groups, mapped to Metabase groups at each login | mapping `ldap.groups` in `values/base/metabase.yaml`; data: Ranger (account `metabase`) |
@@ -309,7 +309,7 @@ Not people; none of them can log in to a UI as a person.
 |---|---|---|---|
 | `admin` (lldap) | LDAP | administers lldap (ldap-init, `ldap-user.sh`, web UI); re-applied from Vault at every lldap start | Vault `ldap/admin` |
 | `svc-keycloak` | LDAP, group `lldap_password_manager` | Keycloak's bind account: reads users/groups, writes passwords | Vault `ldap/svc-keycloak` |
-| `svc-starrocks`, `svc-metabase`, `svc-vault`, `svc-ranger`, `svc-silo` | LDAP, group `lldap_strict_readonly` | read-only bind accounts that look up the person before checking the password | Vault `ldap/svc-<consumer>` |
+| `svc-starrocks`, `svc-metabase`, `svc-vault`, `svc-ranger`, `svc-silo`, `svc-airflow` | LDAP, group `lldap_strict_readonly` | read-only bind accounts that look up the person before checking the password | Vault `ldap/svc-<consumer>` |
 | `root`, `dbt`, `metabase` | StarRocks (native) | break-glass; Airflow/dbt; Metabase's data account. Rights from Ranger policies naming the user | Vault `starrocks/*` |
 | Keycloak `admin` (realm `master`), Ranger `admin`, Silo root, Polaris root, Metabase break-glass admin | each service | emergencies ([Break-glass logins](#85-break-glass-logins)) | Vault, see that section |
 
@@ -328,7 +328,7 @@ groups `group` with `member`), LDAPS host and its CA certificate, and three grou
 `platform-admins`, `data-engineers`, `analysts`.
 
 1. **Vault:** store the company bind passwords: `scripts/vault-secret.sh change ldap/svc-keycloak password --type`
-   (and `svc-starrocks`, `svc-metabase`, `svc-vault`, `svc-ranger`, `svc-silo`). Keep the paths, so nothing else changes. Vault's own LDAP
+   (and `svc-starrocks`, `svc-metabase`, `svc-vault`, `svc-ranger`, `svc-silo`, `svc-airflow`). Keep the paths, so nothing else changes. Vault's own LDAP
    settings (URL, DNs, filter) are in `bootstrap/vault-init.sh` section 7: adapt them, then `make vault-init`.
 2. **Keycloak** (realm file, `components`): `connectionUrl` (`ldaps://...`), `bindDn`, `usersDn`, `vendor`
    (`ad` for Active Directory), `usernameLDAPAttribute`/`rdnLDAPAttribute`/`uuidLDAPAttribute`
@@ -657,7 +657,7 @@ next `ranger-usersync` run uses the new secret).
 | Keycloak client secrets `keycloak/clients/*` | keycloak-config-cli writes them into Keycloak on sync | re-sync `manifests-keycloak`, then restart the service using the client |
 | Ranger plugin account `ranger/plugins` | ranger-init sets the password on sync | re-sync `ranger`, then restart `starrocks-fe-0` |
 | LDAP admin `ldap/admin` (password) | lldap re-applies it at every start | `kubectl -n ldap rollout restart deploy/lldap`, then re-sync `lldap` |
-| LDAP bind accounts `ldap/svc-<consumer>` | ldap-init sets them in lldap on sync | re-sync `lldap`, then the consumer: `manifests-keycloak` (svc-keycloak), `manifests-starrocks` (svc-starrocks), `kubectl -n metabase rollout restart deploy/metabase` (svc-metabase), `make -C bootstrap vault-init` (svc-vault), `kubectl -n ranger rollout restart deploy/ranger-admin` (svc-ranger), `kubectl -n storage rollout restart deploy/silo` (svc-silo) |
+| LDAP bind accounts `ldap/svc-<consumer>` | ldap-init sets them in lldap on sync | re-sync `lldap`, then the consumer: `manifests-keycloak` (svc-keycloak), `manifests-starrocks` (svc-starrocks), `kubectl -n metabase rollout restart deploy/metabase` (svc-metabase), `make -C bootstrap vault-init` (svc-vault), `kubectl -n ranger rollout restart deploy/ranger-admin` (svc-ranger), `kubectl -n storage rollout restart deploy/silo` (svc-silo), `kubectl -n airflow rollout restart deploy/airflow-api-server` (svc-airflow) |
 | StarRocks `starrocks/metabase` | starrocks-init sets it; metabase-init updates Metabase's connections | re-sync `manifests-starrocks`, then `metabase` |
 | Metabase `metabase/core` (encryption key) | encrypts stored connection details | only with Metabase's `rotate-encryption-key` command (Metabase docs); `FORCE=1` |
 | GHCR pull token `github/ghcr-pull` | ESO refreshes the namespaces' pull Secrets | node credentials: `make -C bootstrap registry RESTART_K3S=1` |
@@ -699,7 +699,7 @@ start), lldap `ldap/admin` (administers the directory; `scripts/ldap-user.sh` us
 | New raw source: database | A JDBC `CREATE EXTERNAL CATALOG` in `starrocks-init.sh` through its `catalog()` helper (the driver is in the FE and CN images), a read-only Postgres role + Vault path, a Ranger policy for `dbt` (and `data-engineers`), a `sources:` entry in the dbt project. |
 | New raw source: files | Land them in `s3://ldz/<source>/<dataset>/load_date=<date>/` with a stamped `load_date` column (see `scripts/seed-samples.sh`), add a `raw_ldz` view in `starrocks-init.sh` (views can only be created once files exist), add it to the dbt sources. |
 | New dbt project | In platform-dags: `dbt/<name>/` with its own `profiles.yml` and a DAG `dags/dbt_<name>.py` + `.md` (its `dags/README.md`). Here: a Ranger policy if it writes outside `warehouse`. |
-| Airflow access per group | Keycloak client roles of `airflow` per group in `realm-*.yaml`. Permissions are created by the `airflow-keycloak-authz` PostSync Job. |
+| Airflow access per group | `AUTH_ROLES_MAPPING` in `values/base/airflow.yaml` (LDAP group → Airflow role). Custom roles: create them in the UI (Security → List Roles, as Admin) and name them there. |
 | DAGs and dbt models | platform-dags; Airflow git-syncs its branch `deploy/dev` (main + dbt manifest, written by its CI). |
 | Airflow pools | `manifests/airflow/airflow-pools-configmap.yaml` (`pools.json`); the `airflow-pools` PostSync Job imports it on every change. |
 | Backups, restore | [Backups and restore](#11-backups-and-restore). |
@@ -1158,8 +1158,8 @@ to re-run), lands the marketing CSVs in `ldz/olist_marketing/*/load_date=<date>/
 |---|---|
 | Airflow pods stuck in `wait-for-airflow-migrations` | Migrations run as an ArgoCD **Sync** hook (`migrateDatabaseJob.useHelmHooks: false`); re-sync the `airflow` app. |
 | Airflow login loops / "Invalid redirect uri" | The api-server needs `--proxy-headers` (set in `values/base/airflow.yaml`). |
-| Airflow user gets 403 everywhere | Check the `airflow-keycloak-authz` Job log: resource server and `Admin` permission must be AFFIRMATIVE; the user's group needs an `airflow` client role. |
-| Airflow ↔ Keycloak 404 on token calls | `[keycloak_auth_manager] server_url` must end with `/`. |
+| Airflow: correct password, but the login fails | The person must be in a group of `AUTH_ROLES_MAPPING` (`scripts/ldap-user.sh list`). More than 5 attempts in 40 seconds are refused (429): wait. |
+| Airflow: every login is a 500, `module 'ldap' has no attribute 'filter'` | Bug in the FAB provider; keep `import ldap.filter` in `apiServerConfig` (`values/base/airflow.yaml`). |
 | git-sync `Load key ... error in libcrypto` | The SSH key lost its final newline; the `airflow-git-sync` ExternalSecret re-adds it. |
 
 ### 14.5 StarRocks and Ranger

@@ -94,6 +94,7 @@ advice() {
     ldap/svc-starrocks)   echo "Re-sync the lldap app (ldap-init sets it in lldap), then re-sync manifests-starrocks (security integration ldap is recreated)." ;;
     ldap/svc-metabase)    echo "Re-sync the lldap app (ldap-init sets it in lldap), then: kubectl -n metabase rollout restart deploy/metabase" ;;
     ldap/svc-ranger)      echo "Re-sync the lldap app (ldap-init sets it in lldap), then: kubectl -n ranger rollout restart deploy/ranger-admin" ;;
+    ldap/svc-airflow)     echo "Re-sync the lldap app (ldap-init sets it in lldap), then: kubectl -n airflow rollout restart deploy/airflow-api-server" ;;
     ldap/svc-silo)        echo "Re-sync the lldap app (ldap-init sets it in lldap), then: kubectl -n storage rollout restart deploy/silo" ;;
     ldap/svc-vault)       echo "Re-sync the lldap app (ldap-init sets it in lldap), then: make -C bootstrap vault-init (Vault's LDAP login stores it)." ;;
     starrocks/metabase)   echo "Re-sync manifests-starrocks (sets the password), then re-sync the metabase app (metabase-init updates the connections)." ;;
