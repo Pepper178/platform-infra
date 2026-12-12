@@ -1,7 +1,9 @@
 # LDAP directory lldap (in-house chart .charts/lldap). Keys: .charts/lldap/values.yaml.
 baseDn: dc=platform,dc=local
 adminEmail: admin@ldap.invalid
+httpUrl: https://data-dev.pepper.io:17170   # /ldap redirects here
 networkPolicy:
+  webClients: [ingress]
   ldapClients: [keycloak, starrocks, metabase, vault]   # who checks passwords or reads users
 # Platform groups: same names as in the Keycloak realm file (README "Adding a group").
 directory:

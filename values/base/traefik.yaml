@@ -24,6 +24,11 @@ ports:
     exposedPort: 9030
     expose: {default: true}
     protocol: TCP
+  ldap-ui: # lldap web UI over HTTPS (manifests/routing/ldap.yaml)
+    port: 17170
+    exposedPort: 17170
+    expose: {default: true}
+    protocol: TCP
 providers:
   kubernetesCRD:
     enabled: true
@@ -41,7 +46,7 @@ ingressClass:
   enabled: false
 service:
   spec:
-    type: LoadBalancer # k3s ServiceLB binds node ports 80/443/9030
+    type: LoadBalancer # k3s ServiceLB binds node ports 80/443/9030/17170
     externalTrafficPolicy: Local # keep client source IP for ip-allowlist-admin
 accessLog:
   enabled: true

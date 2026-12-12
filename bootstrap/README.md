@@ -140,7 +140,7 @@ Show one with `scripts/vault-secret.sh get <path>`, from the repo root.
 | Service | Emergency login | Vault path |
 |---|---|---|
 | Keycloak | `admin`, realm `master` | `keycloak/admin` |
-| LDAP directory (lldap UI via port-forward) | `admin` | `ldap/admin` |
+| LDAP directory (lldap UI, `https://<host>/ldap`) | `admin` | `ldap/admin` |
 | Ranger UI | `admin` | `ranger/admin` |
 | StarRocks (SQL, FE UI) | `root` | `starrocks/root` |
 | Silo | root user | `silo/root` |
