@@ -10,5 +10,9 @@ init:
   starrocksJdbcUrl: jdbc:mysql://starrocks-fe-service.starrocks.svc.cluster.local:9030
 usersync:
   schedule: "*/15 * * * *"
-  keycloakUrl: http://keycloak-http.keycloak/auth   # in-cluster, no TLS hop
-  realm: pepper
+ldap:
+  url: ldap://lldap.ldap:3890
+  baseDn: dc=platform,dc=local
+  bindUser: svc-ranger
+  groups: [platform-admins, data-engineers, analysts]
+  adminGroup: platform-admins
