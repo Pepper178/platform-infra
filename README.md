@@ -202,7 +202,7 @@ groups or a new service.
  │ namespace ldap               │ writes passwords only   │ realm <realm>│              │ Silo policies                │
  │ - people + passwords         │                         └──────────────┘              └──────────────────────────────┘
  │ - groups: platform-admins,   │◄── password check ── StarRocks SQL (DBeaver) ─────────► Ranger policies (groups
- │   data-engineers, analysts   │                                                          from Keycloak via usersync)
+ │   data-engineers, analysts   │                                                          via ranger-usersync)     
  │                              │◄── password check ── Metabase ─────────────────────────► Metabase groups (mapped
  └──────────────────────────────┘                                                          from the LDAP groups)
 ```
@@ -225,11 +225,12 @@ rights as an individual (except the system accounts in [System and service accou
 | ArgoCD `/argocd` | Keycloak login page | Keycloak → LDAP | Keycloak token (`groups` claim) | `values/base/argo-cd.yaml` `configs.rbac` |
 | Airflow `/airflow` | Keycloak login page | Keycloak → LDAP | Keycloak (client roles of `airflow` per group) | realm file `groups[].clientRoles.airflow`; permissions by `airflow-keycloak-authz` |
 | Silo `/silo/` | Keycloak login page | Keycloak → LDAP | Keycloak token (`policy` claim from the group attribute) | realm file `groups[].attributes.policy`; policies in `values/base/silo.yaml` |
-| StarRocks SQL `<host>:9030` | DBeaver (StarRocks connection; TLS) | StarRocks → LDAP (security integration `ldap`) | Ranger userstore (`ranger-usersync` reads Keycloak, which reads LDAP) | Ranger policies `.charts/ranger/files/policies/*.json` |
+| StarRocks SQL `<host>:9030` | DBeaver (StarRocks connection; TLS) | StarRocks → LDAP (security integration `ldap`) | Ranger userstore (`ranger-usersync` reads LDAP) | Ranger policies `.charts/ranger/files/policies/*.json` |
 | Metabase `/metabase` | Metabase login page | Metabase → LDAP | LDAP groups, mapped to Metabase groups at each login | mapping `ldap.groups` in `values/base/metabase.yaml`; data: Ranger (account `metabase`) |
 | Vault `/vault` | Vault login page (method LDAP) | Vault → LDAP | LDAP group `platform-admins` (nobody else can log in) | policy `vault-admin` in `bootstrap/vault-init.sh` |
 | Keycloak account `/auth/realms/<realm>/account` | Keycloak login page | Keycloak → LDAP | | change own password (written to LDAP), 2FA |
-| Ranger UI, StarRocks FE UI, Polaris | not for people: break-glass or API only ([Break-glass logins](#85-break-glass-logins)) | | | |
+| Ranger UI `/ranger` | Ranger login page | Ranger → LDAP | LDAP group `platform-admins` (nobody else can log in) | Ranger admin role, given by `ranger-usersync` (`ldap.adminGroup` in `values/base/ranger.yaml`) |
+| StarRocks FE UI, Polaris | not for people: break-glass or API only ([Break-glass logins](#85-break-glass-logins)) | | | |
 
 Why two login paths: browser tools redirect to Keycloak (single sign-on, 2FA). SQL clients and Metabase's free
 edition cannot do a browser login, so they ask for the password and check it against LDAP themselves. It is the
@@ -237,9 +238,9 @@ same password: a change in either place (Keycloak account console, `ldap-user.sh
 
 ### 2.3 What each group gets
 
-| Group | ArgoCD | Airflow | Silo console | StarRocks (Ranger) | Metabase | Vault |
+| Group | ArgoCD | Airflow | Silo console | StarRocks (Ranger) | Metabase | Vault, Ranger UI |
 |---|---|---|---|---|---|---|
-| `platform-admins` | admin | Admin | `consoleAdmin` | everything | Administrators | every secret |
+| `platform-admins` | admin | Admin | `consoleAdmin` | everything | Administrators | every secret; Ranger admin |
 | `data-engineers` | read-only | User (trigger/edit DAGs) | `readwrite` | read every table and view | Data Engineers | no access |
 | `analysts` | no access | Viewer | no access | read `warehouse.cube`, `warehouse.rpt` | Analysts | no access |
 
@@ -252,7 +253,7 @@ permissions inside Metabase. SQL access per person is in StarRocks.
 | You change (in LDAP) | Browser UIs (Keycloak) | StarRocks SQL | Metabase |
 |---|---|---|---|
 | add a person / set a password | at once (looked up at login) | at once for the password; group rights after usersync | at once (first login creates the Metabase user) |
-| group membership | next login, after the Keycloak sync (≤ 15 min) | after Keycloak sync + `ranger-usersync` (≤ 30 min) | next Metabase login |
+| group membership | next login, after the Keycloak sync (≤ 15 min) | after `ranger-usersync` (≤ 15 min) | next Metabase login |
 | remove a person | login fails at once; open sessions end at expiry | login fails at once | login fails at once |
 
 Apply group changes now: `scripts/ldap-user.sh sync` (Keycloak full sync of the federation, then `ranger-usersync`).
@@ -308,7 +309,7 @@ Not people; none of them can log in to a UI as a person.
 |---|---|---|---|
 | `admin` (lldap) | LDAP | administers lldap (ldap-init, `ldap-user.sh`, web UI); re-applied from Vault at every lldap start | Vault `ldap/admin` |
 | `svc-keycloak` | LDAP, group `lldap_password_manager` | Keycloak's bind account: reads users/groups, writes passwords | Vault `ldap/svc-keycloak` |
-| `svc-starrocks`, `svc-metabase`, `svc-vault` | LDAP, group `lldap_strict_readonly` | read-only bind accounts that look up the person before checking the password | Vault `ldap/svc-<consumer>` |
+| `svc-starrocks`, `svc-metabase`, `svc-vault`, `svc-ranger` | LDAP, group `lldap_strict_readonly` | read-only bind accounts that look up the person before checking the password | Vault `ldap/svc-<consumer>` |
 | `root`, `dbt`, `metabase` | StarRocks (native) | break-glass; Airflow/dbt; Metabase's data account. Rights from Ranger policies naming the user | Vault `starrocks/*` |
 | Keycloak `admin` (realm `master`), Ranger `admin`, Silo root, Polaris root, Metabase break-glass admin | each service | emergencies ([Break-glass logins](#85-break-glass-logins)) | Vault, see that section |
 
@@ -327,7 +328,7 @@ groups `group` with `member`), LDAPS host and its CA certificate, and three grou
 `platform-admins`, `data-engineers`, `analysts`.
 
 1. **Vault:** store the company bind passwords: `scripts/vault-secret.sh change ldap/svc-keycloak password --type`
-   (and `svc-starrocks`, `svc-metabase`, `svc-vault`). Keep the paths, so nothing else changes. Vault's own LDAP
+   (and `svc-starrocks`, `svc-metabase`, `svc-vault`, `svc-ranger`). Keep the paths, so nothing else changes. Vault's own LDAP
    settings (URL, DNs, filter) are in `bootstrap/vault-init.sh` section 7: adapt them, then `make vault-init`.
 2. **Keycloak** (realm file, `components`): `connectionUrl` (`ldaps://...`), `bindDn`, `usersDn`, `vendor`
    (`ad` for Active Directory), `usernameLDAPAttribute`/`rdnLDAPAttribute`/`uuidLDAPAttribute`
@@ -656,7 +657,7 @@ next `ranger-usersync` run uses the new secret).
 | Keycloak client secrets `keycloak/clients/*` | keycloak-config-cli writes them into Keycloak on sync | re-sync `manifests-keycloak`, then restart the service using the client |
 | Ranger plugin account `ranger/plugins` | ranger-init sets the password on sync | re-sync `ranger`, then restart `starrocks-fe-0` |
 | LDAP admin `ldap/admin` (password) | lldap re-applies it at every start | `kubectl -n ldap rollout restart deploy/lldap`, then re-sync `lldap` |
-| LDAP bind accounts `ldap/svc-<consumer>` | ldap-init sets them in lldap on sync | re-sync `lldap`, then the consumer: `manifests-keycloak` (svc-keycloak), `manifests-starrocks` (svc-starrocks), `kubectl -n metabase rollout restart deploy/metabase` (svc-metabase), `make -C bootstrap vault-init` (svc-vault) |
+| LDAP bind accounts `ldap/svc-<consumer>` | ldap-init sets them in lldap on sync | re-sync `lldap`, then the consumer: `manifests-keycloak` (svc-keycloak), `manifests-starrocks` (svc-starrocks), `kubectl -n metabase rollout restart deploy/metabase` (svc-metabase), `make -C bootstrap vault-init` (svc-vault), `kubectl -n ranger rollout restart deploy/ranger-admin` (svc-ranger) |
 | StarRocks `starrocks/metabase` | starrocks-init sets it; metabase-init updates Metabase's connections | re-sync `manifests-starrocks`, then `metabase` |
 | Metabase `metabase/core` (encryption key) | encrypts stored connection details | only with Metabase's `rotate-encryption-key` command (Metabase docs); `FORCE=1` |
 | GHCR pull token `github/ghcr-pull` | ESO refreshes the namespaces' pull Secrets | node credentials: `make -C bootstrap registry RESTART_K3S=1` |
@@ -903,10 +904,11 @@ configured and their support in the StarRocks plugin has not been tested.
 
 ### 10.4 Users and groups
 
-People and groups live in LDAP; Keycloak imports them (user federation, full sync every 15 min) and CronJob
-`ranger-usersync` (every 15 min) mirrors Keycloak's users, groups and memberships into Ranger; the FE plugin reads
-memberships from Ranger's userstore. A group change in LDAP therefore reaches SQL within ~30 min; now:
-`scripts/ldap-user.sh sync`. It never deletes Ranger users; leavers lose their memberships (and cannot log in:
+People and groups live in LDAP; CronJob `ranger-usersync` (every 15 min) mirrors the groups listed in
+`values/base/ranger.yaml` (`ldap.groups`) and their members into Ranger; the FE plugin reads memberships from Ranger's
+userstore. A group change in LDAP therefore reaches SQL within ~15 min; now: `scripts/ldap-user.sh sync`. Members of
+`ldap.adminGroup` also get Ranger's admin role, and lose it when they leave the group. If LDAP does not return every
+configured group, the run stops and changes nothing. It never deletes Ranger users; leavers lose their memberships (and cannot log in:
 the password check goes to LDAP). [Identity and access](#2-identity-and-access) has the whole chain.
 
 ### 10.5 Logins, audit and the Ranger UI
@@ -918,7 +920,7 @@ the password check goes to LDAP). [Identity and access](#2-identity-and-access) 
   `/opt/starrocks/fe/log/ranger-audit/starrocks_ranger_audit.log` in the FE pod (`"result":0` = denied). Recent
   denials: `kubectl -n starrocks exec starrocks-fe-0 -- grep '"result":0' /opt/starrocks/fe/log/ranger-audit/starrocks_ranger_audit.log | tail`.
   Each line names the user, the resource and the access type that was missing.
-- **Ranger UI** (`/ranger`, admin network): break-glass `admin` only; look, don't edit: Git is the source of truth.
+- **Ranger UI** (`/ranger`, admin network): log in with your LDAP account (`platform-admins` only); look, don't edit: Git is the source of truth.
   Useful to see the effective policies and the users/groups usersync brought in.
 - **Plugin account:** the FE downloads policies and the userstore as internal Ranger user `starrocks-plugin`
   (Vault `ranger/plugins`, kept in sync by `ranger-init`).
@@ -1176,7 +1178,7 @@ to re-run), lands the marketing CSVs in `ldz/olist_marketing/*/load_date=<date>/
 | A person cannot log in anywhere | `scripts/ldap-user.sh list` (do they exist, which groups); `kubectl -n ldap get pods`; Keycloak console → realm `<realm>` → *User federation* → `ldap` → *Test connection* / *Test authentication*. |
 | Browser login works, SQL login fails | See [SQL login problems](#1073-sql-login-problems); a wrong password gives `No authentication was successful ... [ldap: ...]`. |
 | Logged in, but no rights (SQL denied, Airflow 403, ArgoCD empty) | The person is in no platform group, or the change has not propagated: `scripts/ldap-user.sh sync` ([How a change reaches each service](#24-how-a-change-reaches-each-service)). |
-| Keycloak sync reports "user with username ... already exists", or `ranger-usersync` fails with HTTP 400 on `/groups/<id>/members` | A local Keycloak user (from before LDAP) has the same name as an LDAP person: Keycloak cannot import the LDAP one and fails the whole group listing. Remove the LDAP copy (`scripts/ldap-user.sh remove <user>`), then use `scripts/ldap-user.sh migrate <user>`. |
+| Keycloak sync reports "user with username ... already exists" | A local Keycloak user (from before LDAP) has the same name as an LDAP person: Keycloak cannot import the LDAP one and fails the whole group listing. Remove the LDAP copy (`scripts/ldap-user.sh remove <user>`), then use `scripts/ldap-user.sh migrate <user>`. |
 | A user created in the Keycloak console has no email / cannot join a group | Keycloak cannot create users or change groups in lldap. Delete it there; create the person with `scripts/ldap-user.sh`. |
 | Metabase says the login is invalid for a valid person | Metabase only admits members of the platform groups (`MB_LDAP_USER_FILTER`): `scripts/ldap-user.sh join <user> <group>`. |
 | `ldap-init` fails: "lldap not reachable or admin password wrong" | After rotating `ldap/admin`, lldap needs a restart to apply it: `kubectl -n ldap rollout restart deploy/lldap`, then re-sync `lldap`. |

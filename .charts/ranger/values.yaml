@@ -20,10 +20,16 @@ init:                            # PostSync Job: service definition, service sta
   starrocksJdbcUrl: jdbc:mysql://starrocks-fe-service.starrocks.svc.cluster.local:9030
   pluginSecret: ranger-plugin    # username/password used by the service's lookup config
 
-usersync:                        # CronJob: Keycloak users/groups -> Ranger
+# LDAP: people log in to the UI with their LDAP password (members of adminGroup only), and usersync reads people and
+# groups from it. Ranger's local accounts (admin = break-glass) keep working.
+ldap:
+  url: ""                        # ldap://lldap.ldap:3890
+  baseDn: ""                     # people in ou=people,<baseDn>, groups in ou=groups,<baseDn>
+  bindUser: ""                   # read-only account uid=<bindUser>,ou=people,<baseDn>
+  bindSecret: {name: ranger-ldap, key: password}
+  groups: []                     # groups usersync mirrors into Ranger (policies refer to them)
+  adminGroup: ""                 # its members may log in and get Ranger's admin role
+
+usersync:                        # CronJob: LDAP users/groups -> Ranger
   enabled: true
   schedule: "*/15 * * * *"
-  image: ""                      # python mirror
-  keycloakUrl: ""                # https://data-dev.pepper.io/auth
-  realm: pepper
-  clientSecret: {name: ranger-usersync-keycloak, idKey: client_id, secretKey: client_secret}

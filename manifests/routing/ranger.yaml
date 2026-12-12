@@ -1,5 +1,5 @@
-# Ranger admin UI + REST at /ranger (native context path, no strip). Admin LAN only: the UI has no SSO
-# (task 12 spike) and policies come from Git (ranger-init).
+# Ranger admin UI + REST at /ranger (native context path, no strip). Admin LAN only. Login: LDAP,
+# members of platform-admins only; policies come from Git (ranger-init).
 apiVersion: traefik.io/v1alpha1
 kind: IngressRoute
 metadata:

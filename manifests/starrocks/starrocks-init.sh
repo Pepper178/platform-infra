@@ -118,7 +118,7 @@ SQL
 
 # 6. People log in with their LDAP username and password (fe.conf authentication_chain = native,ldap; clients
 #    must use TLS and the mysql_clear_password plugin). Ranger decides what they may do: their groups come from
-#    Keycloak, which reads them from LDAP (ranger-usersync). root, dbt, metabase stay native.
+#    LDAP (ranger-usersync). root, dbt, metabase stay native.
 #    One method per chain: StarRocks asks every client for the method of the first integration in the chain, so
 #    password (LDAP) and token (Keycloak JWT) logins cannot both work; the token integrations of task 12 are gone.
 #    The integration is recreated, never altered, when its settings or the bind password change (fingerprint in

@@ -28,10 +28,10 @@ else:
     sd.pop("id", None)
     log(f"servicedef {sd['name']}: created (id {r.call('POST', f'{API}/servicedef', sd)['id']})")
 
-# 2. principals referenced by policies. Keycloak users/groups come from ranger-usersync; the groups are also
+# 2. principals referenced by policies. LDAP users/groups come from ranger-usersync; the groups are also
 #    created here so policies validate before the first usersync run. Native StarRocks users: root, dbt, metabase.
-groups = [{"name": g, "description": f"Keycloak group {g}", "groupSource": 1,
-           "otherAttributes": json.dumps({"sync_source": "keycloak"})}
+groups = [{"name": g, "description": f"LDAP group {g}", "groupSource": 1,
+           "otherAttributes": json.dumps({"sync_source": "ldap"})}
           for g in ("platform-admins", "data-engineers", "analysts")]
 missing = [g for g in groups if not r.get_group(g["name"])]
 if missing:

@@ -1,5 +1,5 @@
 {{- if .Values.usersync.enabled }}
-# ranger-usersync: Keycloak users/groups -> Ranger (our own script; Ranger's usersync has no Keycloak source).
+# ranger-usersync: LDAP users/groups -> Ranger (our own script: one small Job instead of Ranger's usersync daemon).
 apiVersion: batch/v1
 kind: CronJob
 metadata:
@@ -28,12 +28,14 @@ spec:
                 - {name: RANGER_URL, value: {{ include "ranger.url" . | quote }}}
                 - name: RANGER_USERSYNC_PASSWORD
                   valueFrom: {secretKeyRef: {name: {{ .Values.adminSecret }}, key: rangerusersync_password}}
-                - {name: KEYCLOAK_URL, value: {{ required "usersync.keycloakUrl is required" .Values.usersync.keycloakUrl | quote }}}
-                - {name: KEYCLOAK_REALM, value: {{ .Values.usersync.realm | quote }}}
-                - name: KC_CLIENT_ID
-                  valueFrom: {secretKeyRef: {name: {{ .Values.usersync.clientSecret.name }}, key: {{ .Values.usersync.clientSecret.idKey }}}}
-                - name: KC_CLIENT_SECRET
-                  valueFrom: {secretKeyRef: {name: {{ .Values.usersync.clientSecret.name }}, key: {{ .Values.usersync.clientSecret.secretKey }}}}
+                - {name: LDAP_URL, value: {{ required "ldap.url is required" .Values.ldap.url | quote }}}
+                - {name: LDAP_PEOPLE_DN, value: {{ include "ranger.peopleDn" . | quote }}}
+                - {name: LDAP_GROUPS_DN, value: {{ include "ranger.groupsDn" . | quote }}}
+                - {name: LDAP_BIND_DN, value: "uid={{ .Values.ldap.bindUser }},{{ include "ranger.peopleDn" . }}"}
+                - name: LDAP_BIND_PASSWORD
+                  valueFrom: {secretKeyRef: {name: {{ .Values.ldap.bindSecret.name }}, key: {{ .Values.ldap.bindSecret.key }}}}
+                - {name: LDAP_GROUPS, value: {{ .Values.ldap.groups | toJson | quote }}}
+                - {name: ADMIN_GROUP, value: {{ required "ldap.adminGroup is required" .Values.ldap.adminGroup | quote }}}
               volumeMounts:
                 - {name: scripts, mountPath: /scripts, readOnly: true}
               resources:
