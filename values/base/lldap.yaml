@@ -4,7 +4,7 @@ adminEmail: admin@ldap.invalid
 httpUrl: https://data-dev.pepper.io:17170   # /ldap redirects here
 networkPolicy:
   webClients: [ingress]
-  ldapClients: [keycloak, starrocks, metabase, vault]   # who checks passwords or reads users
+  ldapClients: [keycloak, starrocks, metabase, vault, ranger, storage, airflow, argocd]   # who checks passwords or reads users
 # Platform groups: same names as in the Keycloak realm file (README "Adding a group").
 directory:
   groups: [platform-admins, data-engineers, analysts]
@@ -13,3 +13,7 @@ directory:
     svc-starrocks: lldap_strict_readonly
     svc-metabase: lldap_strict_readonly
     svc-vault: lldap_strict_readonly
+    svc-ranger: lldap_strict_readonly
+    svc-silo: lldap_strict_readonly
+    svc-airflow: lldap_strict_readonly
+    svc-argocd: lldap_strict_readonly
