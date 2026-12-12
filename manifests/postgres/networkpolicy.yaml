@@ -23,6 +23,6 @@ spec:
             matchExpressions:
               - key: kubernetes.io/metadata.name
                 operator: In
-                values: [airflow, polaris, ranger, keycloak, starrocks, ldap, metabase]
+                values: [airflow, polaris, ranger, starrocks, ldap, metabase]
       ports:
         - {port: 5432, protocol: TCP}

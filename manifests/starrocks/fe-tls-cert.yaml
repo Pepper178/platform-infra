@@ -1,5 +1,5 @@
 # TLS for the StarRocks MySQL protocol (9030): clients may switch to TLS after the handshake (sslmode=REQUIRED /
-# useSSL=true). Needed for Keycloak logins: MySQL OpenID Connect clients refuse to send a token without TLS.
+# useSSL=true). People's LDAP passwords travel inside this TLS.
 # The FE reads the keystore at start only: after cert-manager renews it (yearly), restart starrocks-fe-0.
 # The keystore password is not a secret: it must also be in fe.conf (a ConfigMap) and only wraps this Secret.
 apiVersion: cert-manager.io/v1

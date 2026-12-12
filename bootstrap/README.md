@@ -1,7 +1,7 @@
 # Bootstrap
 
 Everything needed to build the platform on an empty machine. All commands run from `platform-infra/bootstrap/`
-(or `make -C bootstrap <target>` from the repo root). Placeholders (`<host>`, `<node-ip>`, `<org>`, `<realm>`,
+(or `make -C bootstrap <target>` from the repo root). Placeholders (`<host>`, `<node-ip>`, `<org>`,
 `<data-dir>`) are explained in the [main README](../README.md#3-installation-specific-values); the full build
 procedure is in [Building the platform](../README.md#6-building-the-platform).
 
@@ -21,10 +21,9 @@ procedure is in [Building the platform](../README.md#6-building-the-platform).
 - [4. Users](#4-users)
   - [4.1 Kinds of accounts](#41-kinds-of-accounts)
   - [4.2 Break-glass accounts](#42-break-glass-accounts)
-  - [4.3 Where the realm comes from](#43-where-the-realm-comes-from)
-  - [4.4 Add a person](#44-add-a-person)
-  - [4.5 Groups](#45-groups)
-  - [4.6 Remove a person](#46-remove-a-person)
+  - [4.3 Add a person](#43-add-a-person)
+  - [4.4 Groups](#44-groups)
+  - [4.5 Remove a person](#45-remove-a-person)
 
 <!-- /toc -->
 
@@ -51,7 +50,7 @@ procedure is in [Building the platform](../README.md#6-building-the-platform).
 ### 1.2 Order for a new installation
 
 `cluster` → `ca` → `argocd` → `root` → `vault-init` → wait for all apps Healthy → `seed-samples` → create your user
-([Add a person](#44-add-a-person)). Then `export KUBECONFIG=/etc/rancher/k3s/k3s.yaml` before `kubectl`/`helm`.
+([Add a person](#43-add-a-person)). Then `export KUBECONFIG=/etc/rancher/k3s/k3s.yaml` before `kubectl`/`helm`.
 
 ### 1.3 Keep in a password manager
 
@@ -117,21 +116,19 @@ Import the `.crt` into the OS/browser trust store of every machine that opens th
 
 ## 4. Users
 
-The full model (LDAP, Keycloak, what each service checks and grants) is in the main README,
+The full model (LDAP, what each service checks and grants) is in the main README,
 [Identity and access](../README.md#2-identity-and-access). The short version for operators follows.
 
 ### 4.1 Kinds of accounts
 
 | Kind | What it is | Who uses it |
 |---|---|---|
-| **People** (LDAP directory, lldap) | One username and password for everything: browser UIs through Keycloak SSO (ArgoCD, Airflow, Silo), StarRocks SQL and Metabase directly against LDAP. What they may do comes from their **group**. | everyone, every day |
+| **People** (LDAP directory, lldap) | One username and password for every service, typed into the service's own login page. What they may do comes from their **group**. | everyone, every day |
 | **lldap admin** | Manages the directory: people, passwords, groups. Used by `scripts/ldap-user.sh` and the `ldap-init` Job. | you, to add/remove people |
-| **Keycloak admin** (realm `master`) | Manages **Keycloak only** (realm settings; it shows the LDAP users but does not create them). Not a login for any other service. | the Jobs `keycloak-config-cli` and `airflow-keycloak-authz`; you, rarely |
-| **Each service's own break-glass account** | A local admin inside one service, for emergencies (Keycloak or LDAP down). Separate passwords. | emergencies only |
+| **Each service's own break-glass account** | A local admin inside one service, for emergencies (LDAP down). Separate passwords. | emergencies only |
 
-Services never use these admins to log people in: browser services each have their own **OIDC client** in Keycloak
-(secret in Vault `keycloak/clients/<name>`), and StarRocks, Metabase and Keycloak read LDAP with their own read-only
-**bind account** (Vault `ldap/svc-<consumer>`).
+Services never use these admins to log people in: each reads LDAP with its own read-only **bind account** (Vault
+`ldap/svc-<consumer>`).
 
 ### 4.2 Break-glass accounts
 
@@ -139,7 +136,6 @@ Show one with `scripts/vault-secret.sh get <path>`, from the repo root.
 
 | Service | Emergency login | Vault path |
 |---|---|---|
-| Keycloak | `admin`, realm `master` | `keycloak/admin` |
 | LDAP directory (lldap UI, `https://<host>/ldap`) | `admin` | `ldap/admin` |
 | Ranger UI | `admin` | `ranger/admin` |
 | StarRocks (SQL, FE UI) | `root` | `starrocks/root` |
@@ -154,34 +150,21 @@ service first, then store the same value in Vault ([Rotate a secret](../README.m
 re-applies `ldap/admin` at every start. Anyone with the lldap admin can give themselves `platform-admins`, so
 protect it like the others (password manager).
 
-### 4.3 Where the realm comes from
-
-You never create the realm by hand. `manifests/keycloak/realm-*.yaml` (realm `<realm>`: groups, client scopes, OIDC
-clients, group → Airflow roles, and the LDAP user federation) is applied by the `keycloak-config-cli` Job on every
-sync of `manifests-keycloak`. Groups not listed in the file are removed; their members come from the LDAP groups
-of the same name. What the file contains, renaming the realm, adding a second realm:
-[Keycloak realm](../README.md#92-keycloak-realm).
-
-### 4.4 Add a person
+### 4.3 Add a person
 
 From the repo root, on the node (or anywhere with `kubectl`):
 
 ```bash
 scripts/ldap-user.sh add jdoe jane.doe@example.com Jane Doe analysts   # user name = SQL user name too
 scripts/ldap-user.sh passwd jdoe        # a first password, 8+ characters (hidden prompt); hand it over safely
-scripts/ldap-user.sh sync               # Keycloak + Ranger now instead of within 15-30 minutes
+scripts/ldap-user.sh sync               # StarRocks rights now instead of within 15 minutes
 ```
 
-The person then logs in at `https://<host>/auth/realms/<realm>/account`, changes the password (*Signing in* →
-*Password*; it applies everywhere, Keycloak writes it to LDAP) and adds 2FA (authenticator app; recommended for
-`platform-admins`, it protects the browser logins). SQL (DBeaver) and Metabase use the same username and password:
-[SQL clients](../README.md#107-sql-clients), `https://<host>/metabase`.
+The person then logs in at `https://<host>/ldap` and changes the password (*Modify password*; it applies everywhere).
+Every service takes the same username and password, SQL (DBeaver) and Metabase included:
+[SQL clients](../README.md#107-sql-clients).
 
-Do not create people in the Keycloak console: the LDAP directory is the only place (Keycloak cannot write new users
-or group memberships to it). People who still exist as local Keycloak users (created before the directory):
-`scripts/ldap-user.sh migrate <user>` (copies them into LDAP, sets a new password, removes the local copy).
-
-### 4.5 Groups
+### 4.4 Groups
 
 | Group | Gets |
 |---|---|
@@ -192,7 +175,7 @@ or group memberships to it). People who still exist as local Keycloak users (cre
 Change membership with `scripts/ldap-user.sh join|leave <user> <group>`, then `scripts/ldap-user.sh sync`. UIs pick
 it up at the next login, Metabase at the next Metabase login.
 
-### 4.6 Remove a person
+### 4.5 Remove a person
 
 `scripts/ldap-user.sh remove <user>`. Every new login fails at once (all services check LDAP); open browser
 sessions end at expiry. Their Ranger user stays without groups (no rights); their Metabase account stays

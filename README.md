@@ -63,12 +63,7 @@ Section numbers and the contents list are generated: edit headings, then run `py
   - [8.5 Break-glass logins](#85-break-glass-logins)
 - [9. Service guides](#9-service-guides)
   - [9.1 Where to change what](#91-where-to-change-what)
-  - [9.2 Keycloak realm](#92-keycloak-realm)
-    - [9.2.1 What the realm file contains](#921-what-the-realm-file-contains)
-    - [9.2.2 When to edit it](#922-when-to-edit-it)
-    - [9.2.3 Rename the realm](#923-rename-the-realm)
-    - [9.2.4 Add a second realm](#924-add-a-second-realm)
-  - [9.3 Metabase](#93-metabase)
+  - [9.2 Metabase](#92-metabase)
 - [10. Data access](#10-data-access)
   - [10.1 How access is enforced](#101-how-access-is-enforced)
   - [10.2 Who can read what](#102-who-can-read-what)
@@ -101,7 +96,7 @@ Section numbers and the contents list are generated: edit headings, then run `py
   - [14.3 Cluster, network and images](#143-cluster-network-and-images)
   - [14.4 Airflow](#144-airflow)
   - [14.5 StarRocks and Ranger](#145-starrocks-and-ranger)
-  - [14.6 Identity: LDAP, Keycloak, Metabase](#146-identity-ldap-keycloak-metabase)
+  - [14.6 Identity: LDAP, Metabase](#146-identity-ldap-metabase)
 
 <!-- /toc -->
 
@@ -112,12 +107,12 @@ Section numbers and the contents list are generated: edit headings, then run `py
 ```
                          https://<host>/<service>                     TCP 9030 (SQL, TLS)
  people ──► DNS ──► Traefik (ingress) ────────────────────────────────────────┐
-                      │ /auth /argocd /airflow /silo /metabase /ranger /starrocks /polaris
+                      │ /argocd /airflow /silo /metabase /ranger /vault /ldap /starrocks /polaris
                       ▼
-   Keycloak (SSO) ◄── browser logins (ArgoCD, Airflow, Silo)
-        │ reads people, groups; writes passwords
+   every service's own login page
+        │ checks the password, reads the groups
         ▼
-   LDAP directory (lldap) ◄── password checks: StarRocks SQL, Metabase
+   LDAP directory (lldap)
    people + passwords + groups (platform-admins, data-engineers, analysts)
 
    Airflow ──(Cosmos runs dbt in task pods)──► StarRocks ──► Iceberg tables via Polaris ──► S3 (Silo)
@@ -127,7 +122,7 @@ Section numbers and the contents list are generated: edit headings, then run `py
 
    Vault ──► External Secrets ──► Kubernetes Secrets (every password, key, token)
    Metabase (BI) ──► StarRocks (account metabase: cube, rpt)
-   CloudNativePG: ONE Postgres for all services (airflow, polaris, ranger, keycloak, lldap, metabase + sample source)
+   CloudNativePG: ONE Postgres for all services (airflow, polaris, ranger, lldap, metabase + sample source)
    cert-manager + trust-manager: TLS from our own root CA, CA bundle in every namespace
 ```
 
@@ -146,7 +141,6 @@ Section numbers and the contents list are generated: edit headings, then run `py
 | CloudNativePG operator | `cnpg-system` | | 15 |
 | Postgres `platform-pg` (+ PgBouncer `platform-pg-pooler-rw`) | `platform-db` | internal `platform-pg-rw.platform-db:5432` | 20 |
 | LDAP directory (lldap) + `ldap-init` | `ldap` | web UI `https://<host>:17170` (`/ldap` redirects to it); internal `lldap.ldap:3890` (LDAP) | 21 |
-| Keycloak (realm `<realm>`) | `keycloak` | `/auth` | 22 |
 | Silo (S3, pgsty MinIO fork) | `storage` | console `/silo/`, S3 internal `silo.storage:9000` | 25 |
 | Apache Polaris (Iceberg REST catalog `warehouse`) | `polaris` | `/polaris` (API only) | 30 |
 | Apache Ranger | `ranger` | `/ranger` | 40 |
@@ -158,7 +152,8 @@ Section numbers and the contents list are generated: edit headings, then run `py
 
 | URL | Login | `platform-admins` | `data-engineers` | `analysts` |
 |---|---|---|---|---|
-| `/auth/realms/<realm>/account` | Keycloak | own account | own account | own account |
+| `/ldap` (→ port 17170) | LDAP login | own profile, change password | own profile, change password | own profile, change password |
+| `/vault` | LDAP login | every secret | no access | no access |
 | `/argocd` | LDAP login | admin | read-only | no access |
 | `/airflow` | LDAP login | Admin | User (trigger/edit DAGs) | Viewer |
 | `/silo/` | LDAP login | `consoleAdmin` | `readwrite` | no access |
@@ -170,7 +165,7 @@ Section numbers and the contents list are generated: edit headings, then run `py
 
 ### 1.4 Data layout
 
-- Postgres databases: `airflow`, `polaris`, `ranger`, `keycloak`, `lldap`, `metabase` (one role each) and
+- Postgres databases: `airflow`, `polaris`, `ranger`, `lldap`, `metabase` (one role each) and
   `sample_olist` (sample source).
 - Silo buckets: `warehouse` (Iceberg; layers as namespaces `stg`, `marts`, `cube`, `rpt`), `ldz` (landed raw files),
   `starrocks-data` (StarRocks storage volume), `airflow-logs`, `dbt-artifacts` (each dbt task's `target/` tarball,
@@ -181,8 +176,8 @@ Section numbers and the contents list are generated: edit headings, then run `py
 
 ### 1.5 Accounts
 
-People live in the LDAP directory and log in with one username and password everywhere: through Keycloak in the
-browser UIs, directly against LDAP in SQL clients and Metabase. Local admin accounts exist only where a service
+People live in the LDAP directory and log in with one username and password everywhere, on each service's own login
+page. Local admin accounts exist only where a service
 cannot disable them (break-glass, [Break-glass logins](#85-break-glass-logins)). How each service checks a person and
 decides what they may do: [Identity and access](#2-identity-and-access).
 
@@ -196,24 +191,25 @@ groups or a new service.
 ### 2.1 The model in one picture
 
 ```
-           WHO (one place)                    HOW THEY LOG IN                       WHAT THEY MAY DO (per service)
- ┌──────────────────────────────┐   reads users, groups   ┌──────────────┐  token with  ┌──────────────────────────────┐
- │ LDAP directory (lldap)       │◄────────────────────────│ Keycloak     │───groups────►│ ArgoCD RBAC, Airflow roles,  │
- │ namespace ldap               │ writes passwords only   │ realm <realm>│              │ Silo policies                │
- │ - people + passwords         │                         └──────────────┘              └──────────────────────────────┘
- │ - groups: platform-admins,   │◄── password check ── StarRocks SQL (DBeaver) ─────────► Ranger policies (groups
- │   data-engineers, analysts   │                                                          via ranger-usersync)     
- │                              │◄── password check ── Metabase ─────────────────────────► Metabase groups (mapped
- └──────────────────────────────┘                                                          from the LDAP groups)
+        WHO (one place)                      HOW THEY LOG IN                        WHAT THEY MAY DO (per service)
+ ┌──────────────────────────────┐   ◄── ArgoCD (Dex), Airflow, Silo ─────►  RBAC, Airflow role, Silo policy per group
+ │ LDAP directory (lldap)       │
+ │ namespace ldap               │   ◄── Ranger UI, Vault ────────────────►  platform-admins only
+ │ - people + passwords         │
+ │ - groups: platform-admins,   │   ◄── StarRocks SQL (DBeaver) ─────────►  Ranger policies (groups via ranger-usersync)
+ │   data-engineers, analysts   │
+ └──────────────────────────────┘   ◄── Metabase ────────────────────────►  Metabase group per LDAP group
+
+   ◄── = the service's own login page asks for the LDAP username and password, checks them against LDAP and reads
+         the person's groups there. No shared session: one login per service.
 ```
 
-Three layers, each with one job:
+Two layers, each with one job:
 
 | Layer | Job | Where it is configured | Who changes it |
 |---|---|---|---|
 | **LDAP** (lldap) | the people, their passwords, their group memberships | data in Postgres `lldap`; groups and service accounts kept by `values/base/lldap.yaml` (`directory`) | admins with `scripts/ldap-user.sh` (people never go into Git) |
-| **Keycloak** | browser login (SSO, 2FA, sessions) for ArgoCD, Airflow, Silo; tells each service the person's groups | `manifests/keycloak/realm-<realm>.yaml` (groups, clients, the LDAP user federation) | PR |
-| **Each service** | decides what a group may do | ArgoCD `values/base/argo-cd.yaml`, Airflow client roles in the realm file, Silo `policy` attribute in the realm file, Ranger `.charts/ranger/files/policies/`, Metabase `values/base/metabase.yaml` (`ldap.groups`) | PR |
+| **Each service** | checks the login against LDAP and decides what a group may do | ArgoCD `values/base/argo-cd.yaml`, Airflow `values/base/airflow.yaml` (`AUTH_ROLES_MAPPING`), Silo `manifests/storage/access-keys-job.yaml`, Ranger `.charts/ranger/files/policies/`, Metabase `values/base/metabase.yaml` (`ldap.groups`), Vault `bootstrap/vault-init.sh` | PR |
 
 A person's access is therefore always: **their LDAP groups** → **the rule for that group in the service**. Nobody gets
 rights as an individual (except the system accounts in [System and service accounts](#27-system-and-service-accounts)).
@@ -228,13 +224,12 @@ rights as an individual (except the system accounts in [System and service accou
 | StarRocks SQL `<host>:9030` | DBeaver (StarRocks connection; TLS) | StarRocks → LDAP (security integration `ldap`) | Ranger userstore (`ranger-usersync` reads LDAP) | Ranger policies `.charts/ranger/files/policies/*.json` |
 | Metabase `/metabase` | Metabase login page | Metabase → LDAP | LDAP groups, mapped to Metabase groups at each login | mapping `ldap.groups` in `values/base/metabase.yaml`; data: Ranger (account `metabase`) |
 | Vault `/vault` | Vault login page (method LDAP) | Vault → LDAP | LDAP group `platform-admins` (nobody else can log in) | policy `vault-admin` in `bootstrap/vault-init.sh` |
-| Keycloak account `/auth/realms/<realm>/account` | Keycloak login page | Keycloak → LDAP | | change own password (written to LDAP), 2FA |
+| LDAP directory `/ldap` | lldap login page | lldap | | own profile and password; `admin` manages everyone |
 | Ranger UI `/ranger` | Ranger login page | Ranger → LDAP | LDAP group `platform-admins` (nobody else can log in) | Ranger admin role, given by `ranger-usersync` (`ldap.adminGroup` in `values/base/ranger.yaml`) |
 | StarRocks FE UI, Polaris | not for people: break-glass or API only ([Break-glass logins](#85-break-glass-logins)) | | | |
 
-Why two login paths: browser tools redirect to Keycloak (single sign-on, 2FA). SQL clients and Metabase's free
-edition cannot do a browser login, so they ask for the password and check it against LDAP themselves. It is the
-same password: a change in either place (Keycloak account console, `ldap-user.sh passwd`) applies everywhere.
+It is the same username and password everywhere; a password change (`/ldap`, or `ldap-user.sh passwd`) applies to every
+service at the next login.
 
 ### 2.3 What each group gets
 
@@ -250,13 +245,13 @@ permissions inside Metabase. SQL access per person is in StarRocks.
 
 ### 2.4 How a change reaches each service
 
-| You change (in LDAP) | Browser UIs (Keycloak) | StarRocks SQL | Metabase |
-|---|---|---|---|
-| add a person / set a password | at once (looked up at login) | at once for the password; group rights after usersync | at once (first login creates the Metabase user) |
-| group membership | next login, after the Keycloak sync (≤ 15 min) | after `ranger-usersync` (≤ 15 min) | next Metabase login |
-| remove a person | login fails at once; open sessions end at expiry | login fails at once | login fails at once |
+| You change (in LDAP) | ArgoCD, Airflow, Silo, Vault, Metabase | StarRocks SQL, Ranger UI |
+|---|---|---|
+| add a person / set a password | at once | at once for the password; group rights after usersync |
+| group membership | at the next login; open sessions keep the old rights until they end (ArgoCD, Airflow: 8 hours) | after `ranger-usersync` (≤ 15 min) |
+| remove a person | login fails at once; open sessions as above | login fails at once |
 
-Apply group changes now: `scripts/ldap-user.sh sync` (Keycloak full sync of the federation, then `ranger-usersync`).
+Bring group changes to StarRocks now: `scripts/ldap-user.sh sync`.
 
 ### 2.5 Managing people
 
@@ -264,40 +259,32 @@ People exist only in LDAP. Run on the node (or anywhere with `kubectl`), from th
 
 ```bash
 scripts/ldap-user.sh add jdoe jane.doe@example.com Jane Doe analysts   # user name = SQL user name
-scripts/ldap-user.sh passwd jdoe            # 8+ characters, hidden prompt; the person changes it in the account console
+scripts/ldap-user.sh passwd jdoe            # 8+ characters, hidden prompt; the person changes it at /ldap
 scripts/ldap-user.sh join jdoe data-engineers
 scripts/ldap-user.sh leave jdoe analysts
 scripts/ldap-user.sh list                   # people and their groups
 scripts/ldap-user.sh groups                 # groups and their members
 scripts/ldap-user.sh remove jdoe            # asks first
-scripts/ldap-user.sh sync                   # push group changes to Keycloak and Ranger now
+scripts/ldap-user.sh sync                   # bring group changes to StarRocks now
 ```
 
-- **Password:** the person changes it at `https://<host>/ldap` (lldap's web UI: log in, then *Modify password*), or at
-  `https://<host>/auth/realms/<realm>/account` → *Signing in* → *Password*; Keycloak writes it to LDAP. 2FA (authenticator app) is set up there too; it protects the browser logins only.
+- **Password:** the person changes it at `https://<host>/ldap` (lldap's web UI: log in, then *Modify password*).
 - **lldap's web UI:** `https://<host>/ldap`, which redirects to `https://<host>:17170` (its pages only work at the root
   of an address, hence the port; a firewall in between must let it through). A person sees and edits only their own
   profile. To manage people and groups there, log in as `admin` (`scripts/vault-secret.sh get ldap/admin`); day to day
-  use `scripts/ldap-user.sh`. Logins are rate-limited per client address (`manifests/routing/ldap.yaml`).
-- **Never in the Keycloak console:** do not create users or change group membership there. lldap does not accept
-  those writes from Keycloak (the user ends up half-created). Keycloak only shows them, and resets passwords.
-- **Moving a person who exists as a local Keycloak user** (created before the LDAP directory):
-  `scripts/ldap-user.sh migrate <user>`. It copies name, email and platform groups into LDAP, asks for the new
-  password, deletes the local Keycloak user and syncs, in one go. Never create the LDAP copy by hand and leave the
-  local user in place: while both exist, Keycloak cannot list the members of that person's groups (duplicate user
-  name), which makes `ranger-usersync` fail for everyone. 2FA set up on the old local user has to be set up again.
+  use `scripts/ldap-user.sh`. Logins are rate-limited per client address (`login-ratelimit` in
+  `manifests/routing/middlewares.yaml`).
 
 ### 2.6 Adding a group
 
 A new group (e.g. `finance-analysts`) has to be named in every place that grants something:
 
 1. `values/base/lldap.yaml` `directory.groups` (ldap-init creates it in LDAP).
-2. Realm file: `groups:` (with its Airflow `clientRoles` and Silo `policy`, if any) **and** the group mapper's
-   `groups.ldap.filter` under `components` (only listed groups are imported into Keycloak).
-3. The services: ArgoCD `configs.rbac` (if any), Ranger policies (`groups`), Metabase `ldap.groups` in
-   `values/base/metabase.yaml` (the mapping to a Metabase group; only members of listed groups may log in to
-   Metabase).
-4. PR, merge; then `scripts/ldap-user.sh join <user> <group>` and `scripts/ldap-user.sh sync`.
+2. The services it should get into: ArgoCD (`configs.rbac` and `userSearch.filter` in `values/base/argo-cd.yaml`),
+   Airflow (`AUTH_ROLES_MAPPING` in `values/base/airflow.yaml`), Silo (`LDAP_GROUPS` in
+   `manifests/storage/access-keys-job.yaml`), StarRocks (`ldap.groups` in `values/base/ranger.yaml` and the Ranger
+   policies' `groups`), Metabase (`ldap.groups` in `values/base/metabase.yaml`).
+3. PR, merge; then `scripts/ldap-user.sh join <user> <group>` and `scripts/ldap-user.sh sync`.
 
 Removing a group: the reverse; LDAP groups are never deleted automatically (remove it in the lldap UI).
 
@@ -308,36 +295,32 @@ Not people; none of them can log in to a UI as a person.
 | Account | Where | Purpose | Secret |
 |---|---|---|---|
 | `admin` (lldap) | LDAP | administers lldap (ldap-init, `ldap-user.sh`, web UI); re-applied from Vault at every lldap start | Vault `ldap/admin` |
-| `svc-keycloak` | LDAP, group `lldap_password_manager` | Keycloak's bind account: reads users/groups, writes passwords | Vault `ldap/svc-keycloak` |
 | `svc-starrocks`, `svc-metabase`, `svc-vault`, `svc-ranger`, `svc-silo`, `svc-airflow`, `svc-argocd` | LDAP, group `lldap_strict_readonly` | read-only bind accounts that look up the person before checking the password | Vault `ldap/svc-<consumer>` |
 | `root`, `dbt`, `metabase` | StarRocks (native) | break-glass; Airflow/dbt; Metabase's data account. Rights from Ranger policies naming the user | Vault `starrocks/*` |
-| Keycloak `admin` (realm `master`), Ranger `admin`, Silo root, Polaris root, Metabase break-glass admin | each service | emergencies ([Break-glass logins](#85-break-glass-logins)) | Vault, see that section |
+| Ranger `admin`, Silo root, Polaris root, Metabase break-glass admin | each service | emergencies ([Break-glass logins](#85-break-glass-logins)) | Vault, see that section |
 
 The bind accounts and their lldap groups are listed in `values/base/lldap.yaml` (`directory.serviceAccounts`); `ldap-init` creates them and
-sets their passwords from Vault on every sync of the `lldap` app. User names `admin`, `svc-*` and the native
+sets their passwords from Vault on every sync of the `lldap` app, and deletes `svc-*` accounts that are no longer listed. User names `admin`, `svc-*` and the native
 StarRocks names (`root`, `dbt`, `metabase`) are reserved: `ldap-user.sh` and `ranger-usersync` refuse them.
 
 ### 2.8 Moving to a company directory
 
 The platform can use an existing directory (Active Directory, OpenLDAP, FreeIPA, ...) instead of lldap. Everything
-that talks LDAP is configured in four places; lldap itself is then removed.
+that talks LDAP has its own short LDAP block; lldap itself is then removed.
 
 **Before you start:** a read-only bind account in the company directory for each consumer (or one shared), the
 base DNs for users and groups, the attribute names (AD: `sAMAccountName`, `memberOf`, `objectClass=user`,
 groups `group` with `member`), LDAPS host and its CA certificate, and three groups (or existing ones) that map to
 `platform-admins`, `data-engineers`, `analysts`.
 
-1. **Vault:** store the company bind passwords: `scripts/vault-secret.sh change ldap/svc-keycloak password --type`
-   (and `svc-starrocks`, `svc-metabase`, `svc-vault`, `svc-ranger`, `svc-silo`, `svc-airflow`, `svc-argocd`). Keep the paths, so nothing else changes. Vault's own LDAP
+1. **Vault:** store the company bind passwords: `scripts/vault-secret.sh change ldap/svc-starrocks password --type`
+   (and `svc-metabase`, `svc-vault`, `svc-ranger`, `svc-silo`, `svc-airflow`, `svc-argocd`). Keep the paths, so nothing else changes. Vault's own LDAP
    settings (URL, DNs, filter) are in `bootstrap/vault-init.sh` section 7: adapt them, then `make vault-init`.
-2. **Keycloak** (realm file, `components`): `connectionUrl` (`ldaps://...`), `bindDn`, `usersDn`, `vendor`
-   (`ad` for Active Directory), `usernameLDAPAttribute`/`rdnLDAPAttribute`/`uuidLDAPAttribute`
-   (AD: `sAMAccountName`/`cn`/`objectGUID`), `userObjectClasses`, `customUserSearchFilter` (e.g. members of the
-   three groups only), `editMode` (`READ_ONLY` unless the company allows Keycloak to change passwords), and the
-   group mapper (`groups.dn`, filter, object class). If the company group names differ, either rename the groups
-   in the realm file **and every service** ([Adding a group](#26-adding-a-group)), or use a Keycloak *role* /
-   *hardcoded group* mapper to map them onto the existing names. LDAPS: add the company CA to Keycloak's truststore
-   (trust-manager bundle).
+2. **ArgoCD** (`values/base/argo-cd.yaml`, `dex.config`), **Airflow** (`values/base/airflow.yaml`, `AUTH_LDAP_*`),
+   **Silo** (`values/base/silo.yaml`, `MINIO_IDENTITY_LDAP_*`, and `LDAP_GROUPS_DN` of the Job `silo-access`), **Ranger**
+   (`values/base/ranger.yaml`, `ldap`): server (`ldaps://...`), bind DN, base DNs, user attribute (AD:
+   `sAMAccountName`), group object class and member attribute. If the company group names differ, change them in every
+   mapping ([Adding a group](#26-adding-a-group)). LDAPS: give each service the company CA (trust-manager bundle).
 3. **StarRocks** (`manifests/starrocks/starrocks-init.sh`, section 6): host, port, `bind_base_dn`,
    `user_search_attr` (AD: `sAMAccountName`), `bind_root_dn`; the fingerprint recreates the integration. LDAPS:
    the FE Java truststore needs the CA.
@@ -345,28 +328,30 @@ groups `group` with `member`), LDAPS host and its CA certificate, and three grou
    `bindUser`, `groups` (the company's group names). The chart builds the bind DN, user and group bases as
    `uid=<bindUser>,ou=people,<baseDn>` / `ou=people|groups,<baseDn>` and reads `mail`, `givenName`, `sn`: if the
    company directory is laid out differently (e.g. AD), adapt `.charts/metabase/templates/metabase.yaml`.
-5. **People:** they already exist in the company directory. Users imported from lldap must go first: in Keycloak,
-   *User federation* → `ldap` → *Remove imported* (after the switch), then *Sync all users*. User names may differ
-   from the lldap ones: check `scripts/ldap-user.sh list` against the company names; StarRocks SQL user names
-   follow the new ones, Metabase creates new users (move their saved questions to the new account in Metabase).
+5. **People:** they already exist in the company directory. User names may differ from the lldap ones: check
+   `scripts/ldap-user.sh list` against the company names; StarRocks SQL user names
+   follow the new ones, Airflow and Metabase create new users (move saved Metabase questions to the new account).
 6. **Remove lldap:** `apps/dev/lldap.yaml`, `.charts/lldap/`, `values/*/lldap.yaml`, its `charts.lock.yaml` entry,
    its secrets (`manifests/secrets/ldap.yaml`), the entries `db/lldap` and `ldap/admin` in `bootstrap/secrets.yaml`,
    the `ldap` entry in the `platform-db` NetworkPolicy and in `pg-dump-nightly`, database `lldap` (after a final
    backup), `scripts/ldap-user.sh` (people are managed in the company's tools from then on). Keep `ldap/svc-*` in Vault
    (now the company bind passwords) and in the catalog as `{prompt: ...}` fields, so a new installation asks for them.
-7. Test with one person of each group: ArgoCD, Airflow, Silo, SQL, Metabase ([How each service checks a person](#22-how-each-service-checks-a-person)).
+7. Test with one person of each group: ArgoCD, Airflow, Silo, Ranger, Vault, SQL, Metabase ([How each service checks a person](#22-how-each-service-checks-a-person)).
 
 Do it in one maintenance window: between steps 2 and 5 people may not be able to log in.
 
 ### 2.9 Limits
 
-- **No 2FA for SQL and Metabase:** they check the LDAP password only (2FA works in the browser logins via Keycloak).
+- **No single sign-on and no 2FA:** one password, one login per service. Chosen for simplicity on an internal network;
+  with a company directory behind it, its password rules apply.
+- **Password guessing** is slowed down at the login pages (Traefik `login-ratelimit` for ArgoCD, Silo, Ranger and lldap;
+  Airflow, Metabase and Vault limit logins themselves), not on SQL port 9030. lldap never locks an account: use long
+  passwords, and keep the platform off the internet.
 - **One SQL login method:** StarRocks asks every client for the method of the first integration in the chain, so
-  password (LDAP) and Keycloak token logins cannot both be enabled. LDAP passwords were chosen for DBeaver and BI.
-- **LDAP without TLS inside the cluster:** port 3890 is reachable only from `keycloak`, `starrocks`, `metabase`
-  (NetworkPolicy `ldap-ingress`) on the single node; SQL clients send the password inside TLS.
-- **Keycloak cannot create users or change groups in lldap** (it only writes passwords).
-- lldap has no route on `<host>`: its UI only works at the root path.
+  password (LDAP) and token (OIDC) logins cannot both be enabled.
+- **LDAP without TLS inside the cluster:** port 3890 is reachable only from the services that check logins
+  (`networkPolicy.ldapClients` in `values/base/lldap.yaml`) on the single node; SQL clients send the password inside TLS.
+- lldap's UI only works at the root path, hence its own port 17170.
 
 <sub>[↑ Contents](#contents)</sub>
 
@@ -380,9 +365,8 @@ listed (find every use with `git grep -n '<current value>'`, in all three repos)
 | Placeholder | Meaning | Set in |
 |---|---|---|
 | `<org>` | GitHub owner of the three repos; images are `ghcr.io/<org>/<name>` (lower case) | `apps/dev/*.yaml` (`repoURL`), image repositories in `values/` and `manifests/`, `bootstrap/Makefile` (`SYSTEM_REGISTRY`), `bootstrap/argocd.sh`, `scripts/check-images.sh`, `.github/` (workflows, CODEOWNERS); platform-images `infra-tags.yaml` + workflows; platform-dags workflows |
-| `<host>` | The one hostname of the platform; every UI is `https://<host>/<service>` | `values/base/*.yaml`, `manifests/routing/`, `manifests/pki/` (host certificate, CoreDNS rewrite), `manifests/keycloak/`, `manifests/starrocks/`, `values/base/metabase.yaml` (`siteUrl`), `bootstrap/make-ca.sh`, `scripts/check-hosts.sh`, `.github/workflows/infra-pr.yml`; platform-dags `dbt/*/profiles.yml` |
+| `<host>` | The one hostname of the platform; every UI is `https://<host>/<service>` | `values/base/*.yaml`, `manifests/routing/`, `manifests/pki/` (host certificate, CoreDNS rewrite), `manifests/starrocks/`, `values/base/metabase.yaml` (`siteUrl`), `bootstrap/make-ca.sh`, `scripts/check-hosts.sh`, `.github/workflows/infra-pr.yml`; platform-dags `dbt/*/profiles.yml` |
 | `<node-ip>` | LAN address of the node (what `<host>` resolves to) | DNS / hosts files only ([bootstrap/README.md](bootstrap/README.md#2-dns)) |
-| `<realm>` | Keycloak realm used for SSO | `manifests/keycloak/realm-*.yaml` and every OIDC setting in `values/base/*.yaml`, `manifests/secrets/ranger.yaml` (ranger-usersync) |
 | `<data-dir>` | k3s data directory (images and local-path volumes) on the node's large disk | `bootstrap/Makefile` (`K3S_DATA_DIR`) |
 | root CA name | Subject of the self-made root CA | `bootstrap/make-ca.sh`, `manifests/pki/` |
 
@@ -515,7 +499,9 @@ exact key names first**; never guess keys. Render locally: `scripts/render-chart
 5. Secrets: [Add a secret](#83-add-a-secret).
 6. Route: an IngressRoute in `manifests/routing/` under its own path (prefer the app's native base path; use a
    Traefik `stripPrefix` middleware only if the app has none).
-7. SSO: a client in `manifests/keycloak/realm-*.yaml` with its secret from Vault ([Keycloak realm](#92-keycloak-realm)).
+7. Login: let it check LDAP itself: a bind account `svc-<name>` (`directory.serviceAccounts` and `ldapClients` in
+   `values/base/lldap.yaml`, `ldap/svc-<name>` in `bootstrap/secrets.yaml`, its env name in ExternalSecret `ldap-init`),
+   then the service's LDAP settings with a group → role mapping. A service that cannot do LDAP: forward-auth at Traefik.
 
 ### 7.5 Images
 
@@ -529,7 +515,7 @@ Where an image is used: `git grep -n 'ghcr.io/<org>/<name>' values manifests`.
 ### 7.6 Init and bootstrap Jobs
 
 Every bootstrap step is an ArgoCD hook Job (`PreSync`/`PostSync`, `hook-delete-policy: BeforeHookCreation`) and must be
-safe to re-run: `keycloak-config-cli`, `airflow-keycloak-authz`, `polaris-admin-bootstrap`, `polaris-bootstrap`,
+safe to re-run: `ldap-init`, `polaris-admin-bootstrap`, `polaris-bootstrap`,
 `starrocks-init`, `ranger-init`, `airflow-pools`, `silo-bucket-lifecycle`, `silo-access`. They run again on every sync of their app.
 
 - Hooks run only inside a sync operation, and ArgoCD does not count hooks as app resources: an app holding **only**
@@ -556,7 +542,7 @@ creates the value once     ──►      {username, password}                  
 ```
 
 - **A Vault path** (`platform/<area>/<name>`) holds one or more fields, e.g. `platform/db/airflow` has `username` and
-  `password`. Areas: `db`, `silo`, `polaris`, `starrocks`, `airflow`, `ranger`, `keycloak`, `ldap`, `metabase`, `pki`,
+  `password`. Areas: `db`, `silo`, `polaris`, `starrocks`, `airflow`, `ranger`, `ldap`, `metabase`, `pki`,
   `github`.
 - **The catalog** [`bootstrap/secrets.yaml`](bootstrap/secrets.yaml) lists every path: its fields, where each value
   comes from (random, fixed text, typed by a person) and which namespaces may read it. Names only, never values.
@@ -594,10 +580,10 @@ ExternalSecret that reads the path and prints who uses it and what to do next.
 | `scripts/vault-secret.sh refs <path>` | who uses `platform/<path>`: ExternalSecrets, Secrets, workloads; what applies a change |
 | `scripts/vault-secret.sh change <path> <field> [--type] [--length N]` | new value, synced to Kubernetes. The catalog decides where it comes from: a `random`/`fernet` field is **generated** by its rule (`--length` overrides the length); a `prompt` or fixed field is **typed** at a hidden prompt, twice, or piped on stdin. `--type` types a value for a generated field (a password you choose). Existing fields of catalog paths only: new ones are [added](#83-add-a-secret). |
 
-`<path>` is relative to the mount, e.g. `db/airflow`, `keycloak/clients/argocd`. Break-glass paths (set once at a
+`<path>` is relative to the mount, e.g. `db/airflow`, `silo/airflow`. Break-glass paths (set once at a
 service's first start) are refused unless `FORCE=1` (see [Rotate a secret](#84-rotate-a-secret)).
 
-Example, the Keycloak break-glass admin: `scripts/vault-secret.sh get keycloak/admin`. Without the script (any
+Example, the Ranger break-glass admin: `scripts/vault-secret.sh get ranger/admin`. Without the script (any
 Kubernetes Secret): `kubectl -n <ns> get secret <name> -o jsonpath='{.data.<key>}' | base64 -d`.
 **In the browser:** `https://<host>/vault`, method *LDAP*, your LDAP account (`platform-admins` only). You can look at
 and edit every secret under `platform/`, root CA key included, and roll back versions. To change a value prefer
@@ -644,8 +630,8 @@ Rotation = put a new value in Vault, then make every consumer use it.
 2. Do what the table below says for that secret: most programs read secrets only at start (restart them), some
    changes are applied by a sync of their ArgoCD app.
 
-Example: `scripts/vault-secret.sh change keycloak/usersync client_secret`, then re-sync `manifests-keycloak` (the
-next `ranger-usersync` run uses the new secret).
+Example: `scripts/vault-secret.sh change ldap/svc-airflow password`, then re-sync `lldap` and restart the Airflow
+api-server.
 
 | Secret | What applies it | What you do |
 |---|---|---|
@@ -653,14 +639,13 @@ next `ranger-usersync` run uses the new secret).
 | StarRocks `starrocks/dbt` | starrocks-init sets it on its next run | re-sync `manifests-starrocks`; Airflow task pods read it at start (nothing to restart) |
 | StarRocks catalog credentials (`polaris/starrocks`, `silo/starrocks`, `silo/ldz-reader`) | starrocks-init recreates the catalog when the credentials change (fingerprint in the catalog comment) | change the source system first (Polaris principal, Silo user), then re-sync `manifests-starrocks` |
 | Silo service users `silo/<user>` | Job `silo-access` sets the key on sync | re-sync `manifests-storage`, then restart/re-sync the consumers |
-| Keycloak client secrets `keycloak/clients/*` | keycloak-config-cli writes them into Keycloak on sync | re-sync `manifests-keycloak`, then restart the service using the client |
 | Ranger plugin account `ranger/plugins` | ranger-init sets the password on sync | re-sync `ranger`, then restart `starrocks-fe-0` |
 | LDAP admin `ldap/admin` (password) | lldap re-applies it at every start | `kubectl -n ldap rollout restart deploy/lldap`, then re-sync `lldap` |
-| LDAP bind accounts `ldap/svc-<consumer>` | ldap-init sets them in lldap on sync | re-sync `lldap`, then the consumer: `manifests-keycloak` (svc-keycloak), `manifests-starrocks` (svc-starrocks), `kubectl -n metabase rollout restart deploy/metabase` (svc-metabase), `make -C bootstrap vault-init` (svc-vault), `kubectl -n ranger rollout restart deploy/ranger-admin` (svc-ranger), `kubectl -n storage rollout restart deploy/silo` (svc-silo), `kubectl -n airflow rollout restart deploy/airflow-api-server` (svc-airflow), `kubectl -n argocd rollout restart deploy/argocd-dex-server` (svc-argocd) |
+| LDAP bind accounts `ldap/svc-<consumer>` | ldap-init sets them in lldap on sync | re-sync `lldap`, then the consumer: `manifests-starrocks` (svc-starrocks), `kubectl -n metabase rollout restart deploy/metabase` (svc-metabase), `make -C bootstrap vault-init` (svc-vault), `kubectl -n ranger rollout restart deploy/ranger-admin` (svc-ranger), `kubectl -n storage rollout restart deploy/silo` (svc-silo), `kubectl -n airflow rollout restart deploy/airflow-api-server` (svc-airflow), `kubectl -n argocd rollout restart deploy/argocd-dex-server` (svc-argocd) |
 | StarRocks `starrocks/metabase` | starrocks-init sets it; metabase-init updates Metabase's connections | re-sync `manifests-starrocks`, then `metabase` |
 | Metabase `metabase/core` (encryption key) | encrypts stored connection details | only with Metabase's `rotate-encryption-key` command (Metabase docs); `FORCE=1` |
 | GHCR pull token `github/ghcr-pull` | ESO refreshes the namespaces' pull Secrets | node credentials: `make -C bootstrap registry RESTART_K3S=1` |
-| **Set once at first start** (break-glass): Keycloak `keycloak/admin`, Ranger `ranger/admin`, StarRocks `starrocks/root`, Silo `silo/root` | nothing: the service keeps its own copy after the first start | **change it in the service first** (admin console / `SET PASSWORD` / ...), **then** store the same value: `FORCE=1 scripts/vault-secret.sh change <path> <field>` (always asks for it) |
+| **Set once at first start** (break-glass): Ranger `ranger/admin`, StarRocks `starrocks/root`, Silo `silo/root` | nothing: the service keeps its own copy after the first start | **change it in the service first** (admin console / `SET PASSWORD` / ...), **then** store the same value: `FORCE=1 scripts/vault-secret.sh change <path> <field>` (always asks for it) |
 | Vault unseal key / root token | not stored in Vault | `vault operator rekey` / new root token; update `bootstrap/.vault-keys.json` and its backup |
 
 Re-sync an app: `kubectl -n argocd exec argocd-application-controller-0 -- argocd app sync argocd/<app> --core --async`.
@@ -670,10 +655,9 @@ Vault keeps old versions of every path (`vault kv rollback -mount=platform -vers
 
 ### 8.5 Break-glass logins
 
-Avoid them day to day: Keycloak `keycloak/admin` (realm `master`), Silo `silo/root`, Polaris `polaris/root`,
+Avoid them day to day: Silo `silo/root`, Polaris `polaris/root`,
 StarRocks `starrocks/root`, Ranger `ranger/admin`, Metabase `metabase/admin` (local admin created at its first
-start), lldap `ldap/admin` (administers the directory; `scripts/ldap-user.sh` uses it). The Keycloak admin is created by Keycloak on its first start from
-`KC_BOOTSTRAP_ADMIN_*` (Secret `keycloak-admin`); later Vault changes do not change it. Who uses which account:
+start), lldap `ldap/admin` (administers the directory; `scripts/ldap-user.sh` uses it). Who uses which account:
 [bootstrap/README.md](bootstrap/README.md#4-users).
 
 <sub>[↑ Contents](#contents)</sub>
@@ -684,10 +668,9 @@ start), lldap `ldap/admin` (administers the directory; `scripts/ldap-user.sh` us
 
 | Task | How |
 |---|---|
-| Add a person, change their groups, set a password | `scripts/ldap-user.sh` ([Managing people](#25-managing-people)). People are never in Git, and never created in the Keycloak console. |
+| Add a person, change their groups, set a password | `scripts/ldap-user.sh` ([Managing people](#25-managing-people)). People are never in Git. |
 | Add a group | Several files ([Adding a group](#26-adding-a-group)). |
-| Metabase: groups, StarRocks connections, settings | `values/base/metabase.yaml` ([Metabase](#93-metabase)). |
-| Change realm, groups, OIDC clients; rename the realm; add a realm | `manifests/keycloak/realm-<realm>.yaml`: [Keycloak realm](#92-keycloak-realm). |
+| Metabase: groups, StarRocks connections, settings | `values/base/metabase.yaml` ([Metabase](#92-metabase)). |
 | ArgoCD access | `values/base/argo-cd.yaml`: `configs.rbac` (`platform-admins` → admin, `data-engineers` → read-only); a new group also goes into `userSearch.filter` of `dex.config`. Local admin is disabled. |
 | New Postgres database/role | `values/base/cnpg-cluster.yaml` `cluster.roles` + `manifests/postgres/databases.yaml` + `role-secrets.yaml` + Vault `platform/db/<db>`. `pg_hba` only allows each role into the database with its own name (`sameuser`). |
 | New bucket / S3 user | Bucket: `values/base/silo.yaml` (`buckets`). S3 user: its policy in `values/base/silo.yaml` (`policies`), `name=policy` in `KEYS` of `manifests/storage/access-keys-job.yaml`, the key in `bootstrap/secrets.yaml` (`silo/<user>`) and in ExternalSecret `silo-users`. They are access keys of the root user: with LDAP login Silo has no built-in users. |
@@ -704,68 +687,7 @@ start), lldap `ldap/admin` (administers the directory; `scripts/ldap-user.sh` us
 | Backups, restore | [Backups and restore](#11-backups-and-restore). |
 | Anything platform-compose copies | platform-compose has compose editions of the init logic and data definitions: Airflow pools (`config/airflow/pools.json`), `samples/olist/schema.sql`, Silo buckets and policies, Polaris catalog and namespaces, StarRocks catalogs and `raw_ldz` views (`config/*/`), `seed-samples.sh`. Change both repos, or note why not. Each copied file names its original in its header. |
 
-### 9.2 Keycloak realm
-
-#### 9.2.1 What the realm file contains
-
-`manifests/keycloak/realm-<realm>.yaml` is the realm definition in code: everything about SSO **except the people**.
-The file name carries the realm's name.
-
-| Section | Defines |
-|---|---|
-| top (`realm`, `enabled`, `sslRequired`, `bruteForceProtected`, ...) | the realm and its security settings |
-| `groups` | `platform-admins`, `data-engineers`, `analysts`, and what each gets in services (`clientRoles` for Airflow, `attributes` such as the Silo `policy`) |
-| `roles.client.airflow` | the role names Airflow's auth manager looks for (`Viewer` ... `SuperAdmin`) |
-| `clientScopes` | the `groups` scope: puts a `groups` claim in every token (ArgoCD, Ranger, Silo, ... read it) |
-| `clients` | one OIDC client per service (redirect URLs, allowed flows, extra claims), plus `starrocks-cli` (SQL tokens, device flow) and `ranger-usersync` (machine account) |
-| `users` | **only** service accounts (`service-account-ranger-usersync` and its read-only role), never people |
-| `components` | the user federation `ldap`: where people come from (LDAP), which groups are imported, that only passwords are written back ([Identity and access](#2-identity-and-access)) |
-
-- **No secrets in it:** client secrets are written `$(env:<CLIENT>_CLIENT_SECRET)` and filled in at run time from
-  Vault (`keycloak/clients/<name>`) through the Secret `keycloak-client-secrets` (`manifests/keycloak/secrets.yaml`).
-- **How it is applied:** every sync of `manifests-keycloak` runs the PostSync Job `keycloak-config-cli`
-  (`config-cli-job.yaml`). It logs in with the Keycloak admin, substitutes the secrets and makes Keycloak match the
-  file. It imports every file of the ConfigMap built in `kustomization.yaml` (`IMPORT_FILES_LOCATIONS=/config/*`),
-  on every run (import cache off, so rotated client secrets get through).
-- **Groups are fully managed** (`IMPORT_MANAGED_GROUP=full`): a group removed from the file is deleted in Keycloak.
-- **Don't change in the console** what the file defines (clients, groups, realm settings): the next sync overwrites
-  it. The console is for people only ([bootstrap/README.md](bootstrap/README.md#44-add-a-person)).
-
-#### 9.2.2 When to edit it
-
-PR → merge → ArgoCD applies it.
-
-- **New service with SSO:** add a client (copy a similar one); its secret: an entry `keycloak/clients/<name>` in
-  `bootstrap/secrets.yaml` (copy a similar one; `readers: [<ns>]` for the service's namespace), `make vault-init`, and the env key in the `keycloak-client-secrets` ExternalSecret.
-- **Change what a group gets in a service:** the group's `clientRoles` / `attributes`.
-- **New group:** add it here, then grant it access in each service (Ranger policies, ArgoCD RBAC, Airflow roles).
-
-#### 9.2.3 Rename the realm
-
-For example on a new installation. Every service is configured for **one** realm, so rename it instead of copying it.
-
-1. Rename the file to `realm-<new>.yaml` and set `realm: <new>` in it.
-2. `kustomization.yaml`: the ConfigMap `name` and `files`; `config-cli-job.yaml`: the ConfigMap volume name.
-3. Every reference to the realm: the `<realm>` row of [Placeholders](#31-placeholders) lists them
-   (`git grep -n 'realms/<old>\|realm: <old>\|realm=<old>\|KEYCLOAK_REALM'`).
-4. PR, merge. The old realm is not deleted automatically: remove it in the console once nothing uses it. People are
-   per realm: re-create them in the new one.
-
-#### 9.2.4 Add a second realm
-
-For another team, tenant or app with its own users. The platform's UIs keep using `<realm>`; a second realm is a
-separate set of users, groups and clients.
-
-1. Copy the file to `realm-<new>.yaml`, set `realm: <new>`, keep only the groups and clients it needs (the file is
-   the truth: what stays is what exists).
-2. Give its clients **their own secrets**: new env names (`$(env:<NEW>_<CLIENT>_CLIENT_SECRET)`), new catalog entries in
-   `bootstrap/secrets.yaml` (e.g. `keycloak/clients/<new>-<client>`), the env keys in the `keycloak-client-secrets`
-   ExternalSecret, then `make vault-init`. Never reuse another realm's secret.
-3. Add the file to the ConfigMap in `kustomization.yaml` (`files: [realm-<realm>.yaml, realm-<new>.yaml]`); the Job
-   needs no change.
-4. PR, merge; the next sync creates the realm. Add its people in the console (switch the realm selector to it).
-
-### 9.3 Metabase
+### 9.2 Metabase
 
 BI tool for everyone at `https://<host>/metabase` (open-source edition). Login: LDAP username and password; only
 members of a platform group may log in. Files: in-house chart `.charts/metabase/` (Deployment, `metabase-init`), values
@@ -798,8 +720,8 @@ connected to Ranger ([Polaris and Ranger](#106-polaris-and-ranger)).
 ### 10.1 How access is enforced
 
 ```
-person (Keycloak user + group) ──SQL──► StarRocks ──asks──► Ranger: may this group do this?
-                                             │                (policies from Git, users/groups from Keycloak)
+person (LDAP user + group) ──SQL──► StarRocks ──asks──► Ranger: may this group do this?
+                                             │                (policies from Git, users/groups from LDAP)
                                              │ if allowed
                                              ▼
                                    Polaris (Iceberg REST catalog), as ONE service principal "starrocks"
@@ -807,7 +729,7 @@ person (Keycloak user + group) ──SQL──► StarRocks ──asks──► 
                                    files in s3://warehouse
 ```
 
-- **Ranger decides per person**, through their Keycloak group: which catalogs, databases, tables, columns and views,
+- **Ranger decides per person**, through their LDAP group: which catalogs, databases, tables, columns and views,
   and which statements.
 - **Polaris sees only StarRocks.** StarRocks logs in to Polaris as principal `starrocks` with read/write on the whole
   catalog `warehouse`; Polaris cannot tell people apart. Per-person rules therefore live in Ranger only.
@@ -878,7 +800,7 @@ Other common changes:
 
 - **A group gets access that an existing policy already describes** (same resources): add the group to that
   policy's `groups`; don't copy the policy.
-- **A new group:** create it in the realm file ([Keycloak realm](#92-keycloak-realm)), then name it in the policies.
+- **A new group:** [Adding a group](#26-adding-a-group), then name it in the policies.
 - **A new catalog or raw source:** `usage` in `10-catalogs.json` plus `select` in `40-columns.json` (tables) or
   `50-views.json` (views), for `dbt` and the groups that may read it.
 - **A new layer (database) in `warehouse`:** nothing for `dbt` (its policies use `*`); add it to the analysts'
@@ -935,7 +857,7 @@ catalog roles they need (`polaris-bootstrap.py`).
 ### 10.7 SQL clients
 
 People query StarRocks with **DBeaver**, logging in with their **LDAP username and password** (the same as for the
-browser UIs; change it in the Keycloak account console). StarRocks checks the password against LDAP.
+browser UIs; change it at `https://<host>/ldap`). StarRocks checks the password against LDAP.
 
 #### 10.7.1 DBeaver
 
@@ -976,7 +898,7 @@ your group ([Who can read what](#102-who-can-read-what)).
 
 | What | How | Where | Kept |
 |---|---|---|---|
-| Postgres: `airflow`, `polaris`, `ranger`, `keycloak`, `lldap`, `metabase`, `sample_olist` | CronJob `pg-dump-nightly` (02:00 UTC), plain `pg_dump --no-owner`, gzip | `s3://backups/postgres/<db>/<yyyy-mm-dd>.sql.gz` | 7 days (bucket lifecycle rule) |
+| Postgres: `airflow`, `polaris`, `ranger`, `lldap`, `metabase`, `sample_olist` | CronJob `pg-dump-nightly` (02:00 UTC), plain `pg_dump --no-owner`, gzip | `s3://backups/postgres/<db>/<yyyy-mm-dd>.sql.gz` | 7 days (bucket lifecycle rule) |
 | Vault (every secret of the platform) | CronJob `vault-snapshot-nightly` (02:15 UTC, namespace `vault`), raft snapshot | `s3://backups/vault/<yyyy-mm-dd>.snap` | 30 days |
 | Vault, **off the cluster** | `make -C bootstrap vault-backup` (by hand, e.g. weekly and after secret changes) | `bootstrap/vault-snapshots/` on the node (gitignored), then **your password manager / another machine** | you decide |
 
@@ -1040,7 +962,6 @@ deletes the namespace. Expect `identical content: N` = all paths; paths rotated 
 | Database | Used by | Notes |
 |---|---|---|
 | `airflow` | Airflow (`airflow` namespace) | pause DAGs first, so no runs write during the restore |
-| `keycloak` | Keycloak | users, sessions, credentials of the realm |
 | `polaris` | Polaris | Iceberg catalog metadata: must match the files in `s3://warehouse` |
 | `ranger` | Ranger admin | policies come back from Git anyway (`ranger-init`); users from `ranger-usersync` |
 | `lldap` | LDAP directory (people, passwords, groups) | restart lldap after the swap; passwords are restored too |
@@ -1129,7 +1050,6 @@ to re-run), lands the marketing CSVs in `ldz/olist_marketing/*/load_date=<date>/
 | Vault image changed but pod didn't restart | The chart uses `OnDelete`: `kubectl -n vault delete pod vault-0`, then `make vault-unseal`. |
 | `make vault-init` refuses: "not initialised but .vault-keys.json exists" | The file belongs to an old Vault: move it aside (keep it until you're sure), re-run. |
 | ExternalSecret stuck in error after Vault was sealed | `kubectl -n <ns> annotate externalsecret <name> force-sync=$(date +%s) --overwrite` |
-| Rotated a Keycloak client secret, service still gets 401 | Re-sync `manifests-keycloak` (keycloak-config-cli writes client secrets only during a sync; its import cache is disabled so it always applies). |
 
 ### 14.2 ArgoCD and init Jobs
 
@@ -1173,15 +1093,14 @@ to re-run), lands the marketing CSVs in `ldz/olist_marketing/*/load_date=<date>/
 | SQL TLS certificate renewed but clients see the old one | The FE reads its keystore at start: `kubectl -n starrocks delete pod starrocks-fe-0` (yearly). |
 
 
-### 14.6 Identity: LDAP, Keycloak, Metabase
+### 14.6 Identity: LDAP, Metabase
 
 | Symptom | Fix |
 |---|---|
-| A person cannot log in anywhere | `scripts/ldap-user.sh list` (do they exist, which groups); `kubectl -n ldap get pods`; Keycloak console → realm `<realm>` → *User federation* → `ldap` → *Test connection* / *Test authentication*. |
+| A person cannot log in anywhere | `scripts/ldap-user.sh list` (do they exist, which groups); `kubectl -n ldap get pods`; `kubectl -n ldap logs deploy/lldap` shows refused logins. |
 | Browser login works, SQL login fails | See [SQL login problems](#1073-sql-login-problems); a wrong password gives `No authentication was successful ... [ldap: ...]`. |
-| Logged in, but no rights (SQL denied, Airflow 403, ArgoCD empty) | The person is in no platform group, or the change has not propagated: `scripts/ldap-user.sh sync` ([How a change reaches each service](#24-how-a-change-reaches-each-service)). |
-| Keycloak sync reports "user with username ... already exists" | A local Keycloak user (from before LDAP) has the same name as an LDAP person: Keycloak cannot import the LDAP one and fails the whole group listing. Remove the LDAP copy (`scripts/ldap-user.sh remove <user>`), then use `scripts/ldap-user.sh migrate <user>`. |
-| A user created in the Keycloak console has no email / cannot join a group | Keycloak cannot create users or change groups in lldap. Delete it there; create the person with `scripts/ldap-user.sh`. |
+| Logged in, but no rights (SQL denied, Airflow 403, ArgoCD empty) | The person is in no platform group, or the change has not arrived yet: log out and in again; for SQL `scripts/ldap-user.sh sync` ([How a change reaches each service](#24-how-a-change-reaches-each-service)). |
+| One service refuses everyone, others work | Its bind account or route to LDAP: after rotating `ldap/svc-<name>`, re-sync `lldap` and restart the service; its namespace must be in `networkPolicy.ldapClients` (`values/base/lldap.yaml`). |
 | Metabase says the login is invalid for a valid person | Metabase only admits members of the platform groups (`MB_LDAP_USER_FILTER`): `scripts/ldap-user.sh join <user> <group>`. |
 | `ldap-init` fails: "lldap not reachable or admin password wrong" | After rotating `ldap/admin`, lldap needs a restart to apply it: `kubectl -n ldap rollout restart deploy/lldap`, then re-sync `lldap`. |
 | Metabase runs but has no StarRocks databases / no group mapping | `metabase-init` (PostSync) did not run, e.g. the first start took longer than the sync (slow image download): re-sync `metabase`, then `kubectl -n metabase logs job/metabase-init`. |

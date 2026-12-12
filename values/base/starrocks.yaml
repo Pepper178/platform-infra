@@ -36,7 +36,7 @@ starrocks:
       - {name: starrocks-fe-tls, mountPath: /tls/keystore.p12, subPath: keystore.p12}   # manifests/starrocks/fe-tls-cert.yaml
     emptyDirs:
       - {name: truststore, mountPath: /truststore}
-    # JVM truststore = JDK cacerts + Pepper Root CA (FE calls Keycloak/public URL from task 12 on).
+    # JVM truststore = JDK cacerts + Pepper Root CA (HTTPS/LDAPS to anything with a certificate of our CA).
     initContainers:
       - name: truststore
         image: ghcr.io/pepper178/starrocks:CHANGEME   # tag set in values/dev

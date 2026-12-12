@@ -8,7 +8,6 @@ svc_namespace() {
     external-secrets) echo external-secrets ;;
     cloudnative-pg) echo cnpg-system ;;
     cnpg-cluster) echo platform-db ;;
-    keycloak) echo keycloak ;;
     silo) echo storage ;;
     polaris) echo polaris ;;
     starrocks) echo starrocks ;;
