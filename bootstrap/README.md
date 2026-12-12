@@ -101,8 +101,8 @@ so services can call each other on the public URL.
 
 ## 3. Root CA
 
-`make ca` writes the CA certificate and key to `bootstrap/ca/` and never overwrites an existing CA. Rebuilding? Put
-your backed-up `bootstrap/ca/` back **before** `make ca` so clients keep trusting the platform. `make vault-init`
+`make ca` writes `root-ca.crt` and `root-ca.key` to `bootstrap/ca/` and never overwrites an existing CA. Rebuilding? Put
+your backup back under exactly these names **before** `make ca`, so clients keep trusting the platform. `make vault-init`
 uploads it to Vault (`platform/pki/root-ca`); cert-manager issues the host certificate from it, trust-manager puts the
 CA bundle in every namespace.
 
