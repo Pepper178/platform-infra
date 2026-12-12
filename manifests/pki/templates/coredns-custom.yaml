@@ -5,5 +5,5 @@ metadata:
   name: coredns-custom
   namespace: kube-system
 data:
-  pepper.override: |
+  platform.override: |
     rewrite name {{ .Values.host }} traefik.ingress.svc.cluster.local

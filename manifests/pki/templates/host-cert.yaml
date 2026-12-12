@@ -17,7 +17,7 @@ spec:
     rotationPolicy: Always
   issuerRef:
     kind: ClusterIssuer
-    name: pepper-ca
+    name: platform-ca
 ---
 apiVersion: traefik.io/v1alpha1
 kind: TLSStore

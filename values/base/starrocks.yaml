@@ -7,7 +7,7 @@ operator:
     image:
       repository: ghcr.io/pepper178/starrocks-operator
     imagePullPolicy: IfNotPresent
-    # Plain volume names for configMaps/secrets (no hash suffix), so our FE initContainer can mount `pepper-ca`.
+    # Plain volume names for configMaps/secrets (no hash suffix), so our FE initContainer can mount `platform-ca`.
     volumeNameWithHash: false
 
 starrocks:
@@ -28,7 +28,7 @@ starrocks:
       storageSize: 10Gi
       logStorageSize: 2Gi
     configMaps:
-      - {name: pepper-ca, mountPath: /pepper-ca/ca.crt, subPath: ca.crt}   # chart renders subPath unquoted; an empty one becomes null
+      - {name: platform-ca, mountPath: /platform-ca/ca.crt, subPath: ca.crt}   # chart renders subPath unquoted; an empty one becomes null
       # Ranger plugin (task 12): conf/ is on the FE classpath, where the plugin looks for ranger-starrocks-*.xml
       - {name: ranger-starrocks-audit, mountPath: /opt/starrocks/fe/conf/ranger-starrocks-audit.xml, subPath: ranger-starrocks-audit.xml}
       - {name: starrocks-ui-proxy, mountPath: /ui-proxy/default.conf, subPath: default.conf}   # used by the ui-proxy sidecar
@@ -51,7 +51,7 @@ starrocks:
         resources:
           requests: {cpu: 10m, memory: 16Mi}
           limits: {memory: 128Mi}
-    # JVM truststore = JDK cacerts + Pepper Root CA (HTTPS/LDAPS to anything with a certificate of our CA).
+    # JVM truststore = JDK cacerts + our root CA (HTTPS/LDAPS to anything with a certificate of our CA).
     initContainers:
       - name: truststore
         image: ghcr.io/pepper178/starrocks:CHANGEME   # tag set in values/dev
@@ -60,11 +60,11 @@ starrocks:
           - |
             cp -L "$JAVA_HOME/lib/security/cacerts" /truststore/cacerts
             chmod u+w /truststore/cacerts
-            keytool -importcert -noprompt -trustcacerts -alias pepper-root-ca \
-              -file /pepper-ca/ca.crt -keystore /truststore/cacerts -storepass changeit
+            keytool -importcert -noprompt -trustcacerts -alias platform-root-ca \
+              -file /platform-ca/ca.crt -keystore /truststore/cacerts -storepass changeit
         volumeMounts:
           - {name: truststore, mountPath: /truststore}
-          - {name: pepper-ca, mountPath: /pepper-ca/ca.crt, subPath: ca.crt}   # chart renders subPath unquoted; an empty one becomes null
+          - {name: platform-ca, mountPath: /platform-ca/ca.crt, subPath: ca.crt}   # chart renders subPath unquoted; an empty one becomes null
     config: |
       LOG_DIR = ${STARROCKS_HOME}/log
       DATE = "$(date +%Y%m%d-%H%M%S)"

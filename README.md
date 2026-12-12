@@ -402,7 +402,7 @@ Other placeholders in these docs: `<node-ip>` is the LAN address of the node (DN
    platform-infra and platform-dags, and the owner in platform-images (`infra-tags.yaml`, workflows). Private packages need a pull
    token (`make registry`, and the prompt of `make vault-init`).
 
-Everything else (names of namespaces, buckets, catalogs, Vault paths, groups, the issuer `pepper-ca`) is part of the
+Everything else (names of namespaces, buckets, catalogs, Vault paths, groups, the issuer `platform-ca`) is part of the
 platform design and stays as is.
 
 <sub>[↑ Contents](#contents)</sub>

@@ -23,4 +23,4 @@ spec:
       create: true
       profile: Modern2023
       password: changeit
-  issuerRef: {kind: ClusterIssuer, name: pepper-ca}
+  issuerRef: {kind: ClusterIssuer, name: platform-ca}

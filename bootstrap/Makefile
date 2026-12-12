@@ -42,7 +42,7 @@ cluster:       ## task 01: install k3s (Traefik disabled, system images from GHC
 registry:      ## node pull credentials, only for private GHCR images (from Vault, else prompt; empty = none); RESTART_K3S=1 to apply now
 	$(CURDIR)/registry.sh
 
-ca:            ## task 01: create Pepper Root CA in bootstrap/ca/ (idempotent)
+ca:            ## task 01: create the root CA in bootstrap/ca/ (idempotent)
 	$(CURDIR)/make-ca.sh
 
 argocd:        ## task 02: install ArgoCD from .charts/argo-cd + read-only repo credential (once)
