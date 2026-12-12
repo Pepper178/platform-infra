@@ -1,0 +1,23 @@
+# In-house portal chart (platform-infra/.charts/portal). Overridden by values/base|dev/portal.yaml.
+# The page at https://<host>/: one card per service, opened in a new tab. Static, no login and no secrets: it only links.
+image:
+  repository: ghcr.io/pepper178/nginx   # nginx-unprivileged: uid 101, port 8080
+  tag: ""                               # set in values/dev/portal.yaml
+  pullPolicy: IfNotPresent
+resources: {}
+networkPolicy:
+  clients: [ingress]           # namespaces that may open the page
+
+title: Data platform
+intro: ""                      # one or two sentences under the title
+flow: []                       # steps of the data flow shown in the header: [{name, note}]
+footer: ""
+
+# Sections, in page order. A card:
+#   name, description
+#   icon     file in files/icons/<icon>.svg (single-colour SVG, drawn in `color`)
+#   color    brand colour of the logo, readable on a light background
+#   access   who gets in (free text)
+#   url      opened in a new tab; without url the card is information only
+#   facts    optional list of {label, value}, e.g. connection settings; such a card takes a whole row
+sections: []

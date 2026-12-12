@@ -15,6 +15,7 @@ svc_namespace() {
     ranger) echo ranger ;;
     lldap|ldap) echo ldap ;;
     metabase) echo metabase ;;
+    portal) echo portal ;;
     *) echo "unknown service: $1" >&2; return 1 ;;
   esac
 }
