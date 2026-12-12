@@ -11,3 +11,6 @@ global:
 redis:
   image:
     tag: 8.6.4-alpine-348f22e
+dex:
+  image:
+    tag: v2.46.1-01499a3
