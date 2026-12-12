@@ -1,7 +1,7 @@
 # Dev overrides + image tags for Airflow.
 images:
   airflow:
-    tag: 3.2.2-229591a
+    tag: 3.2.2-56e683c
   gitSync:
     tag: v4.4.2-348f22e
 scheduler:
