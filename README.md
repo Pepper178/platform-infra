@@ -641,7 +641,9 @@ secret is added the same way, whether it is generated or given to you:**
    A namespace named in any `readers` gets a Vault login and may read its own area `platform/<ns>/*` plus the paths
    that name it. So a **new** namespace must be named once (`readers: [foo]` above); after that, list only the others.
    Check: `python3 bootstrap/secret_catalog.py check`.
-2. **Deliver it:** in `manifests/secrets/foo.yaml` add an `ExternalSecret` (copy one from another file):
+2. **Deliver it:** in `manifests/secrets/foo.yaml` add an `ExternalSecret` (copy one from another file). A value that a Job
+   writes to Vault later (`by:` in the catalog) must be read in that later wave instead, or a new installation stops at
+   wave 10 (example: `manifests/starrocks/starrocks-init-secret.yaml`):
    `remoteRef: {key: foo/api, property: api_key}` → Secret `foo-api`, key `api_key`. Reference that Secret in the
    chart values (`valueFrom.secretKeyRef` / `existingSecret`).
 3. **PR, merge.** CI checks the catalog against the ExternalSecrets; ArgoCD then runs `vault-sync`, which creates the
