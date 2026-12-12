@@ -55,10 +55,11 @@ spec:
             - {name: RANGER_EXTERNAL_URL, value: {{ required "externalUrl is required" .Values.externalUrl | quote }}}
             - {name: RANGER_CONTEXT_PATH, value: {{ .Values.contextPath | quote }}}
             # LDAP login. Ranger first tries the DN pattern, then search + bind. Only the search can be limited to the
-            # admin group, so the pattern points to a branch that does not exist.
+            # admin group, so the pattern must match nobody: a valid DN (lldap answers others with an error that stops Ranger) with a suffix
+            # no user name has.
             - {name: RANGER_AUTH_METHOD, value: LDAP}
             - {name: RANGER_LDAP_URL, value: {{ required "ldap.url is required" .Values.ldap.url | quote }}}
-            - {name: RANGER_LDAP_USER_DN_PATTERN, value: "uid={0},ou=no-direct-bind,{{ .Values.ldap.baseDn }}"}
+            - {name: RANGER_LDAP_USER_DN_PATTERN, value: "uid={0}--no-direct-bind,{{ include "ranger.peopleDn" . }}"}
             - {name: RANGER_LDAP_USER_SEARCH_FILTER, value: "(&(uid={0})(memberOf=cn={{ .Values.ldap.adminGroup }},{{ include "ranger.groupsDn" . }}))"}
             - {name: RANGER_LDAP_GROUP_SEARCH_BASE, value: {{ include "ranger.groupsDn" . | quote }}}
             - {name: RANGER_LDAP_GROUP_SEARCH_FILTER, value: "(member={0})"}
