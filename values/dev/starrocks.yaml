@@ -22,11 +22,11 @@ starrocks:
           - |
             cp -L "$JAVA_HOME/lib/security/cacerts" /truststore/cacerts
             chmod u+w /truststore/cacerts
-            keytool -importcert -noprompt -trustcacerts -alias pepper-root-ca \
-              -file /pepper-ca/ca.crt -keystore /truststore/cacerts -storepass changeit
+            keytool -importcert -noprompt -trustcacerts -alias platform-root-ca \
+              -file /platform-ca/ca.crt -keystore /truststore/cacerts -storepass changeit
         volumeMounts:
           - {name: truststore, mountPath: /truststore}
-          - {name: pepper-ca, mountPath: /pepper-ca}
+          - {name: platform-ca, mountPath: /platform-ca}
   starrocksCnSpec:
     image:
       tag: 4.1.8-1e8e6de

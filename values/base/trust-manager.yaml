@@ -1,10 +1,10 @@
-# trust-manager: distributes the Pepper Root CA as ConfigMap pepper-ca to every namespace.
+# trust-manager: distributes our root CA as ConfigMap platform-ca to every namespace.
 # Keys checked against .charts/trust-manager/values.yaml (v0.26.0).
 crds:
   enabled: true
 app:
   trust:
-    namespace: cert-manager # where Secret pepper-root-ca lives
+    namespace: cert-manager # where Secret platform-root-ca lives
 secretTargets:
   enabled: false
 image:

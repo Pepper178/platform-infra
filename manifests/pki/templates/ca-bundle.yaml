@@ -1,12 +1,12 @@
-# ConfigMap pepper-ca (key ca.crt) in every namespace.
+# ConfigMap platform-ca (key ca.crt) in every namespace.
 apiVersion: trust.cert-manager.io/v1alpha1
 kind: Bundle
 metadata:
-  name: pepper-ca
+  name: platform-ca
 spec:
   sources:
     - secret:
-        name: pepper-root-ca
+        name: platform-root-ca
         key: ca.crt
   target:
     configMap:

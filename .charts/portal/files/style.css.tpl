@@ -14,7 +14,7 @@ body { margin: 0; background: var(--page); color: var(--ink); font: 1rem/1.5 sys
 .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 h1, h2, h3, p, ol, dl, dd { margin: 0; }
 
-/* header: a dark band with scattered peppercorns */
+/* header: a dark band with scattered dots */
 header {
   color: var(--band-ink); padding-block: clamp(2.25rem, 6vw, 4rem) 2rem; border-bottom: 3px solid var(--chili);
   background:
