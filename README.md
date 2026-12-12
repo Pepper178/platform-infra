@@ -147,11 +147,13 @@ Section numbers and the contents list are generated: edit headings, then run `py
 | StarRocks (shared-data, FE + CN) | `starrocks` | SQL `<host>:9030` (TLS available), FE UI `/starrocks` | 50 |
 | Airflow 3 (KubernetesExecutor) | `airflow` | `/airflow` | 60 |
 | Metabase (open-source edition) + `metabase-init` | `metabase` | `/metabase` | 65 |
+| Portal (front page with a card per service) | `portal` | `https://<host>/` | 70 |
 
 ### 1.3 URLs and who gets in
 
 | URL | Login | `platform-admins` | `data-engineers` | `analysts` |
 |---|---|---|---|---|
+| `/` (front page) | none: links only | yes | yes | yes |
 | `/ldap` (→ port 17170) | LDAP login | own profile, change password | own profile, change password | own profile, change password |
 | `/vault` | LDAP login | every secret | no access | no access |
 | `/argocd` | LDAP login | admin | read-only | no access |
@@ -385,7 +387,7 @@ paths, groups) is part of the platform design and stays as is.
 | Path | Contents | Edit? |
 |---|---|---|
 | `charts.lock.yaml` | Every Helm chart, pinned (repo, chart, version). | yes |
-| `.charts/<svc>/` | Vendored charts, pulled by `scripts/vendor-charts.sh`. The directory *is* the chart. | **no** (except the in-house charts `ranger`, `lldap`, `metabase`: `type: local` in `charts.lock.yaml`) |
+| `.charts/<svc>/` | Vendored charts, pulled by `scripts/vendor-charts.sh`. The directory *is* the chart. | **no** (except the in-house charts `ranger`, `lldap`, `metabase`, `portal`: `type: local` in `charts.lock.yaml`) |
 | `values/base/<svc>.yaml` | Our settings on top of the chart's own `values.yaml`. Image **repositories** live here. | yes |
 | `values/dev/<svc>.yaml` | Environment overrides: image **tags**, resources. | yes |
 | `apps/dev/` | ArgoCD Applications (app-of-apps; `root.yaml` manages the rest). | yes |
@@ -502,6 +504,7 @@ exact key names first**; never guess keys. Render locally: `scripts/render-chart
 7. Login: let it check LDAP itself: a bind account `svc-<name>` (`directory.serviceAccounts` and `ldapClients` in
    `values/base/lldap.yaml`, `ldap/svc-<name>` in `bootstrap/secrets.yaml`, its env name in ExternalSecret `ldap-init`),
    then the service's LDAP settings with a group → role mapping. A service that cannot do LDAP: forward-auth at Traefik.
+8. A card on the front page: `values/base/portal.yaml` (+ a logo in `.charts/portal/files/icons/`).
 
 ### 7.5 Images
 
@@ -684,6 +687,7 @@ start), lldap `ldap/admin` (administers the directory; `scripts/ldap-user.sh` us
 | Airflow access per group | `AUTH_ROLES_MAPPING` in `values/base/airflow.yaml` (LDAP group → Airflow role). Custom roles: create them in the UI (Security → List Roles, as Admin) and name them there. |
 | DAGs and dbt models | platform-dags; Airflow git-syncs its branch `deploy/dev` (main + dbt manifest, written by its CI). |
 | Airflow pools | `manifests/airflow/airflow-pools-configmap.yaml` (`pools.json`); the `airflow-pools` PostSync Job imports it on every change. |
+| Front page: cards, texts, logos | `values/base/portal.yaml` (keys explained in `.charts/portal/values.yaml`); logos are single-colour SVGs in `.charts/portal/files/icons/` (most from Simple Icons, CC0). Static page, no scripts: look and layout in `.charts/portal/files/`. |
 | Backups, restore | [Backups and restore](#11-backups-and-restore). |
 | Anything platform-compose copies | platform-compose has compose editions of the init logic and data definitions: Airflow pools (`config/airflow/pools.json`), `samples/olist/schema.sql`, Silo buckets and policies, Polaris catalog and namespaces, StarRocks catalogs and `raw_ldz` views (`config/*/`), `seed-samples.sh`. Change both repos, or note why not. Each copied file names its original in its header. |
 

@@ -1,0 +1,73 @@
+# Front page https://data-dev.pepper.io/ (in-house chart .charts/portal). Keys: .charts/portal/values.yaml.
+# New service: add a card here; its logo is a single-colour SVG in .charts/portal/files/icons/.
+title: Pepper data platform
+intro: One username and password for every service. Pick a tool and log in with your LDAP account.
+flow:
+  - {name: Sources, note: databases and landed files}
+  - {name: Airflow + dbt, note: builds the tables}
+  - {name: Iceberg on Silo, note: stores them}
+  - {name: StarRocks, note: answers SQL}
+  - {name: Metabase, note: shows the results}
+footer: Passwords are changed in one place, under "My account". What you can see in each service depends on your group; ask a platform admin for more.
+sections:
+  - name: For everyone
+    cards:
+      - name: Metabase
+        description: Dashboards and questions on the curated data.
+        icon: metabase
+        color: "#2f7fc9"
+        access: Everyone
+        url: /metabase/
+      - name: Airflow
+        description: The pipelines. Watch a run, read its logs, start it again.
+        icon: airflow
+        color: "#017cee"
+        access: Everyone; analysts can look only
+        url: /airflow/
+      - name: My account
+        description: Change your password and see your profile.
+        icon: account
+        color: "#54635b"
+        access: Everyone
+        url: https://data-dev.pepper.io:17170/
+      - name: StarRocks SQL
+        description: Query the warehouse from DBeaver. Create a StarRocks connection with these settings.
+        icon: sql
+        color: "#0a7f6b"
+        access: Everyone; analysts read the cube and rpt layers
+        facts:
+          - {label: Host, value: data-dev.pepper.io}
+          - {label: Port, value: "9030"}
+          - {label: User, value: your LDAP username}
+  - name: Run the platform
+    cards:
+      - name: ArgoCD
+        description: What is deployed, and whether it matches Git.
+        icon: argo
+        color: "#d9562b"
+        access: Platform admins; data engineers can look
+        url: /argocd/
+      - name: Silo
+        description: Object storage. Landed files, table data, logs and backups.
+        icon: silo
+        color: "#c72c48"
+        access: Platform admins and data engineers
+        url: /silo/
+      - name: Ranger
+        description: Who may read which table. Look here, change it in Git.
+        icon: ranger
+        color: "#3d6b21"
+        access: Platform admins
+        url: /ranger/
+      - name: Vault
+        description: Every password, key and token of the platform.
+        icon: vault
+        color: "#8a6a00"
+        access: Platform admins
+        url: /vault
+      - name: StarRocks console
+        description: Cluster state, running queries and their profiles.
+        icon: starrocks
+        color: "#0a7f6b"
+        access: Emergency account only, not your LDAP login
+        url: /starrocks/

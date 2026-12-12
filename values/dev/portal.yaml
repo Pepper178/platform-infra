@@ -1,0 +1,6 @@
+# Dev overrides + image tag for the portal.
+image:
+  tag: 1.31.7-alpine-slim-d882805
+resources:
+  requests: {cpu: 10m, memory: 16Mi}
+  limits: {memory: 64Mi}
