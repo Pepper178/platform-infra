@@ -417,7 +417,7 @@ platform design and stays as is.
 | `.charts/<svc>/` | Vendored charts, pulled by `scripts/vendor-charts.sh`. The directory *is* the chart. | **no** (except the in-house charts `ranger`, `lldap`, `metabase`, `portal`: `type: local` in `charts.lock.yaml`) |
 | `values/base/<svc>.yaml` | Our settings on top of the chart's own `values.yaml`. Image **repositories** live here. | yes |
 | `values/dev/<svc>.yaml` | Environment overrides: image **tags**, resources. | yes |
-| `apps/dev/` | App-of-apps as a small Helm chart: one ArgoCD Application per file in `templates/` (`root.yaml` manages the rest), which hands out the settings of the installation ([Settings](#31-settings-of-an-installation)). | yes |
+| `apps/dev/` | App-of-apps as a small Helm chart: one ArgoCD Application per file in `templates/` (`root.yaml` manages the others; it is applied by `make root` only), which hands out the settings of the installation ([Settings](#31-settings-of-an-installation)). | yes |
 | `manifests/<area>/` | Plain manifests; one Application `manifests-<area>` per folder (kustomize when a `kustomization.yaml` exists). `routing/` and `pki/` are small Helm charts (files in `templates/`), because they need the hostname. | yes |
 | `bootstrap/` | Makefile + scripts to build the platform on an empty machine ([bootstrap/README.md](bootstrap/README.md)). | yes |
 | `scripts/` | Tooling: vendoring, rendering, CI checks, sample data, `vault-secret.sh`, `pg-restore-check.sh`, `pg-restore.sh`, `vault-restore-check.sh`, `ldap-user.sh` (people and groups), `check-fe-log-secrets.sh`, `md_toc.py`. | yes |

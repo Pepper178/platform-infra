@@ -9,7 +9,7 @@ source "$PLATFORM_ENV"
 render_apps() {
   helm template platform-apps "$(dirname "${BASH_SOURCE[0]}")/../apps/dev" --set-string "host=$HOST" \
     --set-string "repoURL=$REPO_URL" --set-string "dagsRepoURL=$DAGS_REPO_URL" \
-    --set-string "revision=$REVISION" --set-string "title=${TITLE//,/\\,}" "$@"
+    --set-string "revision=$REVISION" --set-string "title=${TITLE//,/\\,}" --set renderRoot=true "$@"
 }
 # app_values <application>: the per-installation Helm values that Application passes to its chart (YAML, may be {})
 app_values() {

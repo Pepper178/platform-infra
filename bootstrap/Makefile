@@ -49,7 +49,7 @@ argocd:        ## task 02: install ArgoCD from .charts/argo-cd + read-only repo 
 	$(CURDIR)/argocd.sh
 
 root:          ## task 02: apply the app-of-apps root Application with the values of platform.env (again after changing them)
-	source $(ROOT)/scripts/platform-env.sh; render_apps -s templates/root.yaml | kubectl apply -f -
+	$(CURDIR)/root.sh
 
 vault-init:    ## task 03: init/unseal Vault, write all secrets (idempotent; prompts for the GHCR token)
 	$(CURDIR)/vault-init.sh
