@@ -32,7 +32,7 @@ spec:
     # Not routed: what the FE answers without a login (metrics, metadata replication, cluster state).
     - match: >-
         Host(`data-dev.pepper.io`) && PathPrefix(`/starrocks`)
-        && !PathRegexp(`^/starrocks/+(metrics|image|info|role|check|put|journal_id|version|dump|api/bootstrap|api/show_meta_info)(/|$)`)
+        && !PathRegexp(`^/starrocks/+(metrics|image|info|role|check|put|journal_id|version|dump|api/bootstrap|api/show_meta_info|api/show_data|api/show_runtime_info)(/|$)`)
       kind: Rule
       middlewares:
         - {name: strip-starrocks, namespace: starrocks}
