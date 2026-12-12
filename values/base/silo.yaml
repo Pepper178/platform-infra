@@ -31,6 +31,22 @@ environment:
   MINIO_IDENTITY_LDAP_GROUP_SEARCH_BASE_DN: ou=groups,dc=platform,dc=local
   MINIO_IDENTITY_LDAP_GROUP_SEARCH_FILTER: (&(objectClass=groupOfUniqueNames)(member=%d))
 extraSecret: silo-ldap      # config.env: MINIO_IDENTITY_LDAP_LOOKUP_BIND_PASSWORD (Vault ldap/svc-silo)
+# nginx that limits the console's login cookie to /silo/ (why: manifests/storage/console-proxy.yaml)
+extraVolumes:
+  - {name: console-proxy, configMap: {name: silo-console-proxy}}
+  - {name: console-proxy-tmp, emptyDir: {}}
+extraContainers:
+  - name: console-proxy
+    image: ghcr.io/pepper178/nginx:1.31.7-alpine-slim-d882805
+    ports: [{containerPort: 9002}]
+    readinessProbe: {httpGet: {path: /healthz, port: 9002}}
+    securityContext: {allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: {drop: [ALL]}}
+    volumeMounts:
+      - {name: console-proxy, mountPath: /etc/nginx/conf.d, readOnly: true}
+      - {name: console-proxy-tmp, mountPath: /tmp}
+    resources:
+      requests: {cpu: 10m, memory: 16Mi}
+      limits: {memory: 128Mi}
 buckets:
   - {name: warehouse, policy: none, purge: false}
   - {name: ldz, policy: none, purge: false}
