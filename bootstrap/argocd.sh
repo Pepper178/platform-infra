@@ -31,5 +31,4 @@ else
 fi
 
 echo
-echo "UI: https://data-dev.pepper.io/argocd  (user admin; until SSO in task 05)"
-echo "initial password: kubectl -n argocd get secret argocd-initial-admin-secret -o jsonpath='{.data.password}' | base64 -d"
+echo "UI: https://data-dev.pepper.io/argocd  (LDAP login, once lldap runs)"
