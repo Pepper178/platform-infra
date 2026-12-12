@@ -1139,6 +1139,7 @@ to re-run), lands the marketing CSVs in `ldz/olist_marketing/*/load_date=<date>/
 | An app keeps retrying an old commit | A running sync doesn't switch commits. Cancel it: `kubectl -n argocd exec argocd-application-controller-0 -- argocd app terminate-op argocd/<app> --core`; auto-sync then starts on `main`. |
 | A PostSync hook never ran | The app contains only hooks ([Init and bootstrap Jobs](#76-init-and-bootstrap-jobs)). Add the hook's input as a ConfigMap to the app. |
 | ArgoCD shows `ComparisonError` for a service | Its values files don't exist yet (service not built yet): deploys nothing, harmless. |
+| A setting removed from `values/` stays in the cluster although the app is Synced | Objects first created by `helm` (`make argocd`, `make helm-up`): ArgoCD's server-side apply only removes fields it owns (`kubectl get <obj> -o yaml --show-managed-fields`). Remove the field once by hand, e.g. `kubectl -n argocd patch cm argocd-cm --type=json -p '[{"op":"remove","path":"/data/<key>"}]'`. |
 
 ### 14.3 Cluster, network and images
 

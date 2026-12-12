@@ -7,7 +7,7 @@ spec:
   entryPoints: [websecure]
   routes:
     # LDAP login form (Dex, proxied by argocd-server)
-    - match: Host(`data-dev.pepper.io`) && PathPrefix(`/argocd/api/dex/auth`)
+    - match: Host(`data-dev.pepper.io`) && PathPrefix(`/argocd/api/dex/auth/ldap/login`)
       kind: Rule
       middlewares:
         - {name: login-ratelimit, namespace: ingress}
