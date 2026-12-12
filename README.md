@@ -140,7 +140,7 @@ Section numbers and the contents list are generated: edit headings, then run `py
 | cert-manager | `cert-manager` | | 0 |
 | ArgoCD | `argocd` | `/argocd` | 0 |
 | Shared Traefik middlewares, IngressRoutes | (several) | | 1 |
-| Vault (KV v2 at `platform/`) | `vault` | internal `vault.vault:8200` | 5 (**manual gate: `make vault-init`**) |
+| Vault (KV v2 at `platform/`) | `vault` | `/vault` → `/ui` (web UI), `/v1` (API); internal `vault.vault:8200` | 5 (**manual gate: `make vault-init`**) |
 | External Secrets + one `SecretStore vault` per namespace | `external-secrets` | | 10 |
 | Root CA, ClusterIssuer, host certificate, trust-manager bundle, CoreDNS rewrite | `cert-manager`, `ingress`, `kube-system` | | 12 |
 | CloudNativePG operator | `cnpg-system` | | 15 |
@@ -227,6 +227,7 @@ rights as an individual (except the system accounts in [System and service accou
 | Silo `/silo/` | Keycloak login page | Keycloak → LDAP | Keycloak token (`policy` claim from the group attribute) | realm file `groups[].attributes.policy`; policies in `values/base/silo.yaml` |
 | StarRocks SQL `<host>:9030` | DBeaver (StarRocks connection; TLS) | StarRocks → LDAP (security integration `ldap`) | Ranger userstore (`ranger-usersync` reads Keycloak, which reads LDAP) | Ranger policies `.charts/ranger/files/policies/*.json` |
 | Metabase `/metabase` | Metabase login page | Metabase → LDAP | LDAP groups, mapped to Metabase groups at each login | mapping `ldap.groups` in `values/base/metabase.yaml`; data: Ranger (account `metabase`) |
+| Vault `/vault` | Vault login page (method LDAP) | Vault → LDAP | LDAP group `platform-admins` (nobody else can log in) | policy `vault-admin` in `bootstrap/vault-init.sh` |
 | Keycloak account `/auth/realms/<realm>/account` | Keycloak login page | Keycloak → LDAP | | change own password (written to LDAP), 2FA |
 | Ranger UI, StarRocks FE UI, Polaris | not for people: break-glass or API only ([Break-glass logins](#85-break-glass-logins)) | | | |
 
@@ -236,11 +237,11 @@ same password: a change in either place (Keycloak account console, `ldap-user.sh
 
 ### 2.3 What each group gets
 
-| Group | ArgoCD | Airflow | Silo console | StarRocks (Ranger) | Metabase |
-|---|---|---|---|---|---|
-| `platform-admins` | admin | Admin | `consoleAdmin` | everything | Administrators |
-| `data-engineers` | read-only | User (trigger/edit DAGs) | `readwrite` | read every table and view | Data Engineers |
-| `analysts` | no access | Viewer | no access | read `warehouse.cube`, `warehouse.rpt` | Analysts |
+| Group | ArgoCD | Airflow | Silo console | StarRocks (Ranger) | Metabase | Vault |
+|---|---|---|---|---|---|---|
+| `platform-admins` | admin | Admin | `consoleAdmin` | everything | Administrators | every secret |
+| `data-engineers` | read-only | User (trigger/edit DAGs) | `readwrite` | read every table and view | Data Engineers | no access |
+| `analysts` | no access | Viewer | no access | read `warehouse.cube`, `warehouse.rpt` | Analysts | no access |
 
 Metabase queries StarRocks as one account (`metabase`) that may read `cube` and `rpt` only, so in Metabase every
 group sees the same data; the Metabase groups decide who administers Metabase and can be used for collections and
@@ -306,7 +307,7 @@ Not people; none of them can log in to a UI as a person.
 |---|---|---|---|
 | `admin` (lldap) | LDAP | administers lldap (ldap-init, `ldap-user.sh`, web UI); re-applied from Vault at every lldap start | Vault `ldap/admin` |
 | `svc-keycloak` | LDAP, group `lldap_password_manager` | Keycloak's bind account: reads users/groups, writes passwords | Vault `ldap/svc-keycloak` |
-| `svc-starrocks`, `svc-metabase` | LDAP, group `lldap_strict_readonly` | read-only bind accounts that look up the person before checking the password | Vault `ldap/svc-<consumer>` |
+| `svc-starrocks`, `svc-metabase`, `svc-vault` | LDAP, group `lldap_strict_readonly` | read-only bind accounts that look up the person before checking the password | Vault `ldap/svc-<consumer>` |
 | `root`, `dbt`, `metabase` | StarRocks (native) | break-glass; Airflow/dbt; Metabase's data account. Rights from Ranger policies naming the user | Vault `starrocks/*` |
 | Keycloak `admin` (realm `master`), Ranger `admin`, Silo root, Polaris root, Metabase break-glass admin | each service | emergencies ([Break-glass logins](#85-break-glass-logins)) | Vault, see that section |
 
@@ -325,7 +326,8 @@ groups `group` with `member`), LDAPS host and its CA certificate, and three grou
 `platform-admins`, `data-engineers`, `analysts`.
 
 1. **Vault:** store the company bind passwords: `scripts/vault-secret.sh change ldap/svc-keycloak password --type`
-   (and `svc-starrocks`, `svc-metabase`). Keep the paths, so nothing else changes.
+   (and `svc-starrocks`, `svc-metabase`, `svc-vault`). Keep the paths, so nothing else changes. Vault's own LDAP
+   settings (URL, DNs, filter) are in `bootstrap/vault-init.sh` section 7: adapt them, then `make vault-init`.
 2. **Keycloak** (realm file, `components`): `connectionUrl` (`ldaps://...`), `bindDn`, `usersDn`, `vendor`
    (`ad` for Active Directory), `usernameLDAPAttribute`/`rdnLDAPAttribute`/`uuidLDAPAttribute`
    (AD: `sAMAccountName`/`cn`/`objectGUID`), `userObjectClasses`, `customUserSearchFilter` (e.g. members of the
@@ -596,6 +598,9 @@ service's first start) are refused unless `FORCE=1` (see [Rotate a secret](#84-r
 
 Example, the Keycloak break-glass admin: `scripts/vault-secret.sh get keycloak/admin`. Without the script (any
 Kubernetes Secret): `kubectl -n <ns> get secret <name> -o jsonpath='{.data.<key>}' | base64 -d`.
+**In the browser:** `https://<host>/vault`, method *LDAP*, your LDAP account (`platform-admins` only). You can look at
+and edit every secret under `platform/`, root CA key included, and roll back versions. To change a value prefer
+`vault-secret.sh change`: the UI does not generate values, sync the ExternalSecrets or say what to restart.
 Vault CLI as root, if you need it: `kubectl -n vault exec -it vault-0 -- sh`, `export VAULT_TOKEN=<root_token from
 bootstrap/.vault-keys.json>`, then e.g. `vault kv get -mount=platform db/airflow`.
 
@@ -650,7 +655,7 @@ next `ranger-usersync` run uses the new secret).
 | Keycloak client secrets `keycloak/clients/*` | keycloak-config-cli writes them into Keycloak on sync | re-sync `manifests-keycloak`, then restart the service using the client |
 | Ranger plugin account `ranger/plugins` | ranger-init sets the password on sync | re-sync `ranger`, then restart `starrocks-fe-0` |
 | LDAP admin `ldap/admin` (password) | lldap re-applies it at every start | `kubectl -n ldap rollout restart deploy/lldap`, then re-sync `lldap` |
-| LDAP bind accounts `ldap/svc-<consumer>` | ldap-init sets them in lldap on sync | re-sync `lldap`, then the consumer: `manifests-keycloak` (svc-keycloak), `manifests-starrocks` (svc-starrocks), `kubectl -n metabase rollout restart deploy/metabase` (svc-metabase) |
+| LDAP bind accounts `ldap/svc-<consumer>` | ldap-init sets them in lldap on sync | re-sync `lldap`, then the consumer: `manifests-keycloak` (svc-keycloak), `manifests-starrocks` (svc-starrocks), `kubectl -n metabase rollout restart deploy/metabase` (svc-metabase), `make -C bootstrap vault-init` (svc-vault) |
 | StarRocks `starrocks/metabase` | starrocks-init sets it; metabase-init updates Metabase's connections | re-sync `manifests-starrocks`, then `metabase` |
 | Metabase `metabase/core` (encryption key) | encrypts stored connection details | only with Metabase's `rotate-encryption-key` command (Metabase docs); `FORCE=1` |
 | GHCR pull token `github/ghcr-pull` | ESO refreshes the namespaces' pull Secrets | node credentials: `make -C bootstrap registry RESTART_K3S=1` |

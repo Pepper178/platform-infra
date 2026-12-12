@@ -93,6 +93,7 @@ advice() {
     ldap/svc-keycloak)    echo "Re-sync the lldap app (ldap-init sets it in lldap), then re-sync manifests-keycloak (user federation bind password)." ;;
     ldap/svc-starrocks)   echo "Re-sync the lldap app (ldap-init sets it in lldap), then re-sync manifests-starrocks (security integration ldap is recreated)." ;;
     ldap/svc-metabase)    echo "Re-sync the lldap app (ldap-init sets it in lldap), then: kubectl -n metabase rollout restart deploy/metabase" ;;
+    ldap/svc-vault)       echo "Re-sync the lldap app (ldap-init sets it in lldap), then: make -C bootstrap vault-init (Vault's LDAP login stores it)." ;;
     starrocks/metabase)   echo "Re-sync manifests-starrocks (sets the password), then re-sync the metabase app (metabase-init updates the connections)." ;;
     metabase/core)        echo "Metabase encrypts stored connection details with this key: rotate it with Metabase's rotate-encryption-key command (Metabase docs), never only here." ;;
     github/ghcr-pull)     echo "Node credentials too: make -C bootstrap registry RESTART_K3S=1" ;;

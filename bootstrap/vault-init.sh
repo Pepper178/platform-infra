@@ -171,4 +171,32 @@ log "policy+role vault-snapshot"
 } | vsh
 log "policy+role vault-sync"
 
+# ---------------------------------------------------------------- 7. LDAP login for people (UI /vault, CLI)
+# Only members of platform-admins can log in (userfilter); they get policy vault-admin: every secret under platform/, no
+# policies, no auth settings. The root token stays break-glass. Vault stores its own copy of the bind password: re-run
+# this after changing ldap/svc-vault. lldap does not have to be running yet.
+if kv_exists ldap/svc-vault; then
+  vsh <<'__SH__'
+vault policy write vault-admin - >/dev/null <<'__HCL__'
+path "platform/data/*" { capabilities = ["create", "read", "update", "patch", "delete"] }
+path "platform/metadata/*" { capabilities = ["list", "read", "update", "delete"] }
+path "platform/subkeys/*" { capabilities = ["read"] }
+path "platform/delete/*" { capabilities = ["update"] }
+path "platform/undelete/*" { capabilities = ["update"] }
+path "platform/destroy/*" { capabilities = ["update"] }
+__HCL__
+vault auth list -format=json | grep -q '"ldap/"' || vault auth enable ldap >/dev/null
+vault auth tune -listing-visibility=unauth ldap/ >/dev/null
+vault kv get -mount=platform -field=password ldap/svc-vault | vault write auth/ldap/config bindpass=- \
+  url=ldap://lldap.ldap:3890 binddn=uid=svc-vault,ou=people,dc=platform,dc=local \
+  userdn=ou=people,dc=platform,dc=local userattr=uid \
+  userfilter='(&({{.UserAttr}}={{.Username}})(memberOf=cn=platform-admins,ou=groups,dc=platform,dc=local))' \
+  groupdn=ou=groups,dc=platform,dc=local groupattr=cn \
+  groupfilter='(&(objectClass=groupOfUniqueNames)(member={{.UserDN}}))' \
+  token_ttl=1h token_max_ttl=8h >/dev/null
+vault write auth/ldap/groups/platform-admins policies=vault-admin >/dev/null
+__SH__
+  log "LDAP login for platform-admins (policy vault-admin)"
+fi
+
 log "done."
