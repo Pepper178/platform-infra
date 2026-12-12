@@ -1,4 +1,4 @@
-# StarRocks: MySQL protocol on TCP 9030 (entrypoint `starrocks`) and the FE web UI at /starrocks. Admin LAN only.
+# StarRocks: MySQL protocol on TCP 9030 (entrypoint `starrocks`) and the FE web UI at /starrocks.
 apiVersion: traefik.io/v1alpha1
 kind: IngressRouteTCP
 metadata:
@@ -8,8 +8,6 @@ spec:
   entryPoints: [starrocks]
   routes:
     - match: HostSNI(`*`)
-      middlewares:
-        - {name: ip-allowlist-admin, namespace: ingress}
       services:
         - name: starrocks-fe-service
           port: 9030
@@ -31,10 +29,12 @@ metadata:
 spec:
   entryPoints: [websecure]
   routes:
-    - match: Host(`data-dev.pepper.io`) && PathPrefix(`/starrocks`)
+    # Not routed: what the FE answers without a login (metrics, metadata replication, cluster state).
+    - match: >-
+        Host(`data-dev.pepper.io`) && PathPrefix(`/starrocks`)
+        && !PathRegexp(`^/starrocks/+(metrics|image|info|role|check|put|journal_id|version|dump|api/bootstrap|api/show_meta_info)(/|$)`)
       kind: Rule
       middlewares:
-        - {name: ip-allowlist-admin, namespace: ingress}
         - {name: strip-starrocks, namespace: starrocks}
       services:
         - name: starrocks-fe-service

@@ -147,10 +147,10 @@ Section numbers and the contents list are generated: edit headings, then run `py
 | Postgres `platform-pg` (+ PgBouncer `platform-pg-pooler-rw`) | `platform-db` | internal `platform-pg-rw.platform-db:5432` | 20 |
 | LDAP directory (lldap) + `ldap-init` | `ldap` | web UI `https://<host>:17170` (`/ldap` redirects to it); internal `lldap.ldap:3890` (LDAP) | 21 |
 | Keycloak (realm `<realm>`) | `keycloak` | `/auth` | 22 |
-| Silo (S3, pgsty MinIO fork) | `storage` | console `/silo/` (admin network), S3 internal `silo.storage:9000` | 25 |
+| Silo (S3, pgsty MinIO fork) | `storage` | console `/silo/`, S3 internal `silo.storage:9000` | 25 |
 | Apache Polaris (Iceberg REST catalog `warehouse`) | `polaris` | `/polaris` (API only) | 30 |
-| Apache Ranger | `ranger` | `/ranger` (admin network) | 40 |
-| StarRocks (shared-data, FE + CN) | `starrocks` | SQL `<host>:9030` (TLS available), FE UI `/starrocks` (admin network) | 50 |
+| Apache Ranger | `ranger` | `/ranger` | 40 |
+| StarRocks (shared-data, FE + CN) | `starrocks` | SQL `<host>:9030` (TLS available), FE UI `/starrocks` | 50 |
 | Airflow 3 (KubernetesExecutor) | `airflow` | `/airflow` | 60 |
 | Metabase (open-source edition) + `metabase-init` | `metabase` | `/metabase` | 65 |
 
@@ -161,10 +161,10 @@ Section numbers and the contents list are generated: edit headings, then run `py
 | `/auth/realms/<realm>/account` | Keycloak | own account | own account | own account |
 | `/argocd` | LDAP login | admin | read-only | no access |
 | `/airflow` | LDAP login | Admin | User (trigger/edit DAGs) | Viewer |
-| `/silo/` (admin network) | LDAP login | `consoleAdmin` | `readwrite` | no access |
+| `/silo/` | LDAP login | `consoleAdmin` | `readwrite` | no access |
 | `/metabase` | LDAP username + password | Metabase admin | Data Engineers | Analysts (all see `cube`, `rpt`) |
-| `/ranger` (admin network) | break-glass `admin` only (no SSO in Ranger 2.9) | | | |
-| `/starrocks` (admin network) | native `root` only (break-glass) | | | |
+| `/ranger` | LDAP login | admin | no access | no access |
+| `/starrocks` | native `root` only (break-glass) | | | |
 | `/polaris` | API only (Polaris principals) | | | |
 | `<host>:9030` (SQL, TLS) | LDAP username + password ([SQL clients](#107-sql-clients)) | everything | read everything | read `cube`, `rpt` |
 
@@ -382,7 +382,6 @@ listed (find every use with `git grep -n '<current value>'`, in all three repos)
 | `<org>` | GitHub owner of the three repos; images are `ghcr.io/<org>/<name>` (lower case) | `apps/dev/*.yaml` (`repoURL`), image repositories in `values/` and `manifests/`, `bootstrap/Makefile` (`SYSTEM_REGISTRY`), `bootstrap/argocd.sh`, `scripts/check-images.sh`, `.github/` (workflows, CODEOWNERS); platform-images `infra-tags.yaml` + workflows; platform-dags workflows |
 | `<host>` | The one hostname of the platform; every UI is `https://<host>/<service>` | `values/base/*.yaml`, `manifests/routing/`, `manifests/pki/` (host certificate, CoreDNS rewrite), `manifests/keycloak/`, `manifests/starrocks/`, `values/base/metabase.yaml` (`siteUrl`), `bootstrap/make-ca.sh`, `scripts/check-hosts.sh`, `.github/workflows/infra-pr.yml`; platform-dags `dbt/*/profiles.yml` |
 | `<node-ip>` | LAN address of the node (what `<host>` resolves to) | DNS / hosts files only ([bootstrap/README.md](bootstrap/README.md#2-dns)) |
-| `<admin-cidr>` | Network allowed to reach admin-only routes | `manifests/routing/middlewares.yaml` (`ip-allowlist-admin`, plus the node's pod-network gateway) |
 | `<realm>` | Keycloak realm used for SSO | `manifests/keycloak/realm-*.yaml` and every OIDC setting in `values/base/*.yaml`, `manifests/secrets/ranger.yaml` (ranger-usersync) |
 | `<data-dir>` | k3s data directory (images and local-path volumes) on the node's large disk | `bootstrap/Makefile` (`K3S_DATA_DIR`) |
 | root CA name | Subject of the self-made root CA | `bootstrap/make-ca.sh`, `manifests/pki/` |
@@ -920,7 +919,7 @@ the password check goes to LDAP). [Identity and access](#2-identity-and-access) 
   `/opt/starrocks/fe/log/ranger-audit/starrocks_ranger_audit.log` in the FE pod (`"result":0` = denied). Recent
   denials: `kubectl -n starrocks exec starrocks-fe-0 -- grep '"result":0' /opt/starrocks/fe/log/ranger-audit/starrocks_ranger_audit.log | tail`.
   Each line names the user, the resource and the access type that was missing.
-- **Ranger UI** (`/ranger`, admin network): log in with your LDAP account (`platform-admins` only); look, don't edit: Git is the source of truth.
+- **Ranger UI** (`/ranger`): log in with your LDAP account (`platform-admins` only); look, don't edit: Git is the source of truth.
   Useful to see the effective policies and the users/groups usersync brought in.
 - **Plugin account:** the FE downloads policies and the userstore as internal Ranger user `starrocks-plugin`
   (Vault `ranger/plugins`, kept in sync by `ranger-init`).

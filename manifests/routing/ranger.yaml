@@ -1,4 +1,4 @@
-# Ranger admin UI + REST at /ranger (native context path, no strip). Admin LAN only. Login: LDAP,
+# Ranger admin UI + REST at /ranger (native context path, no strip). Login: LDAP,
 # members of platform-admins only; policies come from Git (ranger-init).
 apiVersion: traefik.io/v1alpha1
 kind: IngressRoute
@@ -8,10 +8,20 @@ metadata:
 spec:
   entryPoints: [websecure]
   routes:
-    - match: Host(`data-dev.pepper.io`) && PathPrefix(`/ranger`)
+    # Not routed: the calls Ranger answers WITHOUT a login (policy/user/role/tag downloads, grant/revoke, metrics).
+    # Plugins use them inside the cluster. `;`: Tomcat ignores path parameters, so `/service;x/...` would slip through.
+    - match: >-
+        Host(`data-dev.pepper.io`) && PathPrefix(`/ranger`)
+        && !PathRegexp(`;.*/service|/service.*(;|/download/|/grant|/revoke|/policyList|/metrics)`)
       kind: Rule
+      services:
+        - name: ranger-admin
+          port: 6080
+    - match: Host(`data-dev.pepper.io`) && PathRegexp(`^/ranger[^/]*/login`)
+      kind: Rule
+      priority: 1000        # default priority is the rule's length: the rule above would win
       middlewares:
-        - {name: ip-allowlist-admin, namespace: ingress}
+        - {name: login-ratelimit, namespace: ingress}
       services:
         - name: ranger-admin
           port: 6080

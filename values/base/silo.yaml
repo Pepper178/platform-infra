@@ -1,5 +1,5 @@
 # Silo (pgsty MinIO fork), chart 7.0.5 from pgsty/silo helm/silo. Keys checked against .charts/silo/values.yaml.
-# S3 API: silo.storage:9000 (internal only). Console: https://data-dev.pepper.io/silo (strip + admin allowlist).
+# S3 API: silo.storage:9000 (internal only). Console: https://data-dev.pepper.io/silo (Traefik strips /silo).
 image:
   repository: ghcr.io/pepper178/silo
 mcImage:
