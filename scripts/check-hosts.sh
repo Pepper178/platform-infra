@@ -8,7 +8,7 @@ set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 DIR="${1:-values}"
 
-NS='ingress|cert-manager|argocd|vault|external-secrets|cnpg-system|platform-db|keycloak|storage|polaris|starrocks|airflow|ranger|kube-system|default'
+NS='ingress|cert-manager|argocd|vault|external-secrets|cnpg-system|platform-db|keycloak|storage|polaris|starrocks|airflow|ranger|ldap|metabase|portal|kube-system|default'
 ALLOW="^(data-dev\.pepper\.io|localhost|127\.0\.0\.1|github\.com|ghcr\.io|[a-z0-9-]+(\.($NS))(\.svc(\.cluster\.local)?)?|[a-z0-9-]+\.svc(\.cluster\.local)?)$"
 
 [[ -d "$DIR" ]] || { echo "check-hosts: $DIR not found, nothing to check"; exit 0; }
