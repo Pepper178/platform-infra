@@ -1109,5 +1109,6 @@ to re-run), lands the marketing CSVs in `ldz/olist_marketing/*/load_date=<date>/
 | `ldap-init` fails: "lldap not reachable or admin password wrong" | After rotating `ldap/admin`, lldap needs a restart to apply it: `kubectl -n ldap rollout restart deploy/lldap`, then re-sync `lldap`. |
 | Metabase runs but has no StarRocks databases / no group mapping | `metabase-init` (PostSync) did not run, e.g. the first start took longer than the sync (slow image download): re-sync `metabase`, then `kubectl -n metabase logs job/metabase-init`. |
 | lldap web UI does not open | It is on port `17170`: check that nothing between you and the node blocks it. `429 Too Many Requests` at login: the rate limit, wait a minute. From the node without the route: `kubectl -n ldap port-forward svc/lldap 17170:17170`. |
+| `Invalid JWT` (401) in a web UI, though you are logged in | Another service on the same host set a cookie with the same name (cookies are shared between ports). Log in again. If it returns: limit that service's cookie to its own path, as done for Silo (`manifests/storage/console-proxy.yaml`). |
 
 <sub>[↑ Contents](#contents)</sub>
