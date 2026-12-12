@@ -1,0 +1,50 @@
+# PostSync: applies bootstrap/secrets.yaml (ConfigMap vault-sync, see bootstrap/kustomization.yaml) to Vault: creates
+# missing secrets and fields, writes the namespace policies. Idempotent; never changes or reads an existing value.
+# Logs in with its own Kubernetes auth role vault-sync (bootstrap/vault-init.sh).
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: vault-sync
+  namespace: vault
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: vault-sync
+  namespace: vault
+  annotations:
+    argocd.argoproj.io/hook: PostSync
+    argocd.argoproj.io/hook-delete-policy: BeforeHookCreation
+spec:
+  backoffLimit: 3
+  template:
+    spec:
+      restartPolicy: Never
+      serviceAccountName: vault-sync
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext: {runAsNonRoot: true, runAsUser: 50000}
+      containers:
+        - name: sync
+          image: ghcr.io/pepper178/airflow:3.2.2-229591a   # for Python with PyYAML
+          command: [python3, /sync/vault_sync.py]
+          env:
+            - {name: VAULT_ADDR, value: "http://vault.vault:8200"}
+            - {name: PYTHONDONTWRITEBYTECODE, value: "1"}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL]}
+          volumeMounts:
+            - {name: sync, mountPath: /sync, readOnly: true}
+            - {name: token, mountPath: /var/run/vault, readOnly: true}
+          resources:
+            requests: {cpu: 50m, memory: 64Mi}
+            limits: {memory: 256Mi}
+      volumes:
+        - name: sync
+          configMap: {name: vault-sync}
+        - name: token          # ServiceAccount token for Vault's Kubernetes auth (audience vault)
+          projected:
+            sources:
+              - serviceAccountToken: {audience: vault, expirationSeconds: 1200, path: token}

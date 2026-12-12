@@ -3,3 +3,5 @@ kind: Kustomization
 namespace: vault
 resources:
   - vault-snapshot-cronjob.yaml
+  - vault-sync-job.yaml
+  - ../../bootstrap   # ConfigMap vault-sync (secret catalog)
