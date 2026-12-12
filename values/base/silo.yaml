@@ -31,7 +31,7 @@ environment:
   MINIO_IDENTITY_LDAP_GROUP_SEARCH_BASE_DN: ou=groups,dc=platform,dc=local
   MINIO_IDENTITY_LDAP_GROUP_SEARCH_FILTER: (&(objectClass=groupOfUniqueNames)(member=%d))
 extraSecret: silo-ldap      # config.env: MINIO_IDENTITY_LDAP_LOOKUP_BIND_PASSWORD (Vault ldap/svc-silo)
-# nginx that limits the console's login cookie to /silo/ (why: manifests/storage/console-proxy.yaml)
+# nginx that limits the console's login cookie to /silo/ (why: manifests/routing/templates/silo-console-proxy.yaml)
 extraVolumes:
   - {name: console-proxy, configMap: {name: silo-console-proxy}}
   - {name: console-proxy-tmp, emptyDir: {}}
