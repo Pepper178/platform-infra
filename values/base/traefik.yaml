@@ -1,4 +1,4 @@
-# Traefik: single ingress for data-dev.pepper.io. Keys checked against .charts/traefik/values.yaml (chart 43.0.0).
+# Traefik: the single ingress. Keys checked against .charts/traefik/values.yaml (chart 43.0.0).
 image:
   registry: ghcr.io
   repository: pepper178/traefik
@@ -24,7 +24,7 @@ ports:
     exposedPort: 9030
     expose: {default: true}
     protocol: TCP
-  ldap-ui: # lldap web UI over HTTPS (manifests/routing/ldap.yaml)
+  ldap-ui: # lldap web UI over HTTPS (manifests/routing/templates/ldap.yaml)
     port: 17170
     exposedPort: 17170
     expose: {default: true}

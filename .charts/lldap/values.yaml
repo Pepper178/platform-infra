@@ -1,7 +1,7 @@
 # In-house lldap chart (platform-infra/.charts/lldap). Overridden by values/base|dev/lldap.yaml.
 # lldap: the one place where people, their passwords and their groups live. Every service checks
 # logins against it with its own read-only bind account. Data in Postgres.
-# Web UI (people change their own password): own port, because it only works at the root path (manifests/routing/ldap.yaml).
+# Web UI (people change their own password): own port, because it only works at the root path (manifests/routing/templates/ldap.yaml).
 image:
   repository: ghcr.io/pepper178/lldap
   tag: ""                        # set in values/dev/lldap.yaml (rootless image: bash, curl, jq, lldap_set_password)

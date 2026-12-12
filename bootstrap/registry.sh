@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# make registry: give the k3s node (containerd) credentials for the private GHCR packages ghcr.io/pepper178/*.
+# make registry: give the k3s node (containerd) credentials for private GHCR packages. Not needed while every image is
+# public: press Enter at the prompt and the node pulls without a login.
 # Writes /etc/rancher/k3s/registries.yaml (root-only, 0600). Needs sudo. Safe to re-run.
 #  - token = GitHub classic PAT with ONLY read:packages
 #  - taken from Vault platform/github/ghcr-pull when Vault is up (needs bootstrap/.vault-keys.json),
@@ -7,7 +8,6 @@
 #  - RESTART_K3S=1 restarts k3s afterwards so containerd picks it up
 set -euo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-GH_OWNER="${GH_OWNER:-Pepper178}"
 FILE=/etc/rancher/k3s/registries.yaml
 export KUBECONFIG="${KUBECONFIG:-/etc/rancher/k3s/k3s.yaml}"
 
@@ -23,10 +23,10 @@ if [[ -f "$HERE/.vault-keys.json" ]] && kubectl -n vault get pod vault-0 >/dev/n
 fi
 if [[ -z "$token" ]]; then
   [[ -t 0 ]] || { echo "registry: no token in Vault and stdin is not a terminal" >&2; exit 1; }
-  echo "GHCR pull token: classic PAT with ONLY read:packages"
-  read -r -p "  GitHub username [$GH_OWNER]: " user; user="${user:-$GH_OWNER}"
+  echo "GHCR pull token: classic PAT with ONLY read:packages. Public images: just press Enter twice."
+  read -r -p "  GitHub username : " user; 
   read -r -s -p "  token (input hidden): " token; echo
-  [[ -n "$token" ]] || { echo "registry: empty token" >&2; exit 1; }
+  [[ -n "$token" ]] || { echo "registry: no token, the node pulls without a login (public images only)"; exit 0; }
 fi
 
 sudo install -d -m 755 /etc/rancher/k3s

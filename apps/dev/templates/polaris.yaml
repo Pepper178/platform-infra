@@ -1,0 +1,23 @@
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: polaris
+  namespace: argocd
+  annotations: {argocd.argoproj.io/sync-wave: "30"}
+spec:
+  project: default
+  destination: {server: https://kubernetes.default.svc, namespace: polaris}
+  sources:
+    - repoURL: {{ .Values.repoURL }}
+      targetRevision: {{ .Values.revision }}
+      path: .charts/polaris
+      helm:
+        releaseName: polaris
+        valueFiles: [$values/values/base/polaris.yaml, $values/values/dev/polaris.yaml]
+    - repoURL: {{ .Values.repoURL }}
+      targetRevision: {{ .Values.revision }}
+      ref: values
+  syncPolicy:
+    automated: {prune: true, selfHeal: true}
+    retry: {limit: 10, backoff: {duration: 30s, factor: 2, maxDuration: 5m}}
+    syncOptions: [CreateNamespace=true, ServerSideApply=true]

@@ -1,0 +1,39 @@
+# Vault web UI and API. Vault has no base-path setting: its UI only works at /ui and its API at /v1, on the root of the
+# host. /vault is the name people use and redirects to the UI. Open to every network: login is LDAP, members of
+# platform-admins only (bootstrap/vault-init.sh). Pods keep using http://vault.vault:8200.
+# Not routed: the endpoints that work without a login on a new or sealed Vault (init, unseal, generate-root, rekey); they
+# are used through kubectl exec (make vault-init, make vault-unseal).
+apiVersion: traefik.io/v1alpha1
+kind: Middleware
+metadata:
+  name: vault-to-ui
+  namespace: vault
+spec:
+  redirectRegex:
+    regex: ^https://{{ regexQuoteMeta .Values.host }}/vault/?$
+    replacement: https://{{ .Values.host }}/ui/
+    permanent: false
+---
+apiVersion: traefik.io/v1alpha1
+kind: IngressRoute
+metadata:
+  name: vault
+  namespace: vault
+spec:
+  entryPoints: [websecure]
+  routes:
+    - match: Host(`{{ .Values.host }}`) && (Path(`/vault`) || Path(`/vault/`))
+      kind: Rule
+      middlewares:
+        - {name: vault-to-ui, namespace: vault}
+      services:
+        - {name: vault, port: 8200}
+    - match: Host(`{{ .Values.host }}`) && (Path(`/ui`) || PathPrefix(`/ui/`))
+      kind: Rule
+      services:
+        - {name: vault, port: 8200}
+    - match: Host(`{{ .Values.host }}`) && PathPrefix(`/v1/`) && !PathRegexp(`^/v1/sys/(init|unseal|generate-root|rekey)`)
+      kind: Rule
+      services:
+        - {name: vault, port: 8200}
+  tls: {}

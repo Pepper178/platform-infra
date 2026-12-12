@@ -1,7 +1,7 @@
 # LDAP directory lldap (in-house chart .charts/lldap). Keys: .charts/lldap/values.yaml.
 baseDn: dc=platform,dc=local
 adminEmail: admin@ldap.invalid
-httpUrl: https://data-dev.pepper.io:17170   # /ldap redirects here
+# httpUrl (the hostname) comes from apps/dev/templates/lldap.yaml
 networkPolicy:
   webClients: [ingress]
   ldapClients: [starrocks, metabase, vault, ranger, storage, airflow, argocd]   # who checks passwords or reads users

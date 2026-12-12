@@ -1,5 +1,5 @@
 # nginx in front of the Silo console (sidecar in the Silo pod, values/base/silo.yaml extraContainers; route:
-# manifests/routing/silo.yaml). Its one job: Silo sets its login cookie `token` for the whole host (Path=/). lldap's web
+# manifests/routing/templates/silo.yaml). Its one job: Silo sets its login cookie `token` for the whole host (Path=/). lldap's web
 # UI uses the same cookie name, and browsers share cookies between the ports of a host, so a login in one broke the other
 # ("Invalid JWT"). Here the cookie gets Path=/silo/. After a change: kubectl -n storage rollout restart deploy/silo
 apiVersion: v1

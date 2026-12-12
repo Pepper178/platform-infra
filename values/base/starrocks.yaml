@@ -34,7 +34,7 @@ starrocks:
       - {name: starrocks-ui-proxy, mountPath: /ui-proxy/default.conf, subPath: default.conf}   # used by the ui-proxy sidecar
     secrets:
       - {name: ranger-starrocks-security, mountPath: /opt/starrocks/fe/conf/ranger-starrocks-security.xml, subPath: ranger-starrocks-security.xml}
-      - {name: starrocks-fe-tls, mountPath: /tls/keystore.p12, subPath: keystore.p12}   # manifests/starrocks/fe-tls-cert.yaml
+      - {name: starrocks-fe-tls, mountPath: /tls/keystore.p12, subPath: keystore.p12}   # manifests/pki/templates/fe-tls-cert.yaml
     emptyDirs:
       - {name: truststore, mountPath: /truststore}
       - {name: ui-proxy-tmp, mountPath: /ui-proxy-tmp}

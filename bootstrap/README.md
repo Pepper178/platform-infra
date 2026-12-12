@@ -16,7 +16,7 @@ procedure is in [Building the platform](../README.md#6-building-the-platform).
   - [2.1 Making the host resolve to the node](#21-making-the-host-resolve-to-the-node)
   - [2.2 Option A: internal DNS or router record](#22-option-a-internal-dns-or-router-record)
   - [2.3 Option B: hosts file](#23-option-b-hosts-file)
-  - [2.4 Check, in-cluster names and admin routes](#24-check-in-cluster-names-and-admin-routes)
+  - [2.4 Check and in-cluster names](#24-check-and-in-cluster-names)
 - [3. Root CA](#3-root-ca)
 - [4. Users](#4-users)
   - [4.1 Kinds of accounts](#41-kinds-of-accounts)
@@ -33,11 +33,12 @@ procedure is in [Building the platform](../README.md#6-building-the-platform).
 
 | Target | Does | Notes |
 |---|---|---|
-| `make cluster` | Node pull credentials for GHCR (runs `make registry` when missing), then pinned k3s: Traefik disabled, data in `<data-dir>`, system images from `ghcr.io/<org>`. | sudo; prompts for the GHCR read token |
+| `make env HOST=<host>` | Writes `platform.env` (gitignored): the settings of this installation ([list](../README.md#31-settings-of-an-installation)). Run it again to change one, then `make root`. | optional `TITLE`, `REVISION`, `REPO_URL`, `DAGS_REPO_URL` |
+| `make cluster` | Node pull credentials for private GHCR images (runs `make registry` when missing), then pinned k3s: Traefik disabled, data in `<data-dir>`, system images from `ghcr.io/<org>`. | sudo; asks for a GHCR read token (Enter if all images are public) |
 | `make registry` | Writes `/etc/rancher/k3s/registries.yaml` (root-only) from Vault, else prompts. `RESTART_K3S=1` applies it now. | sudo |
 | `make ca` | Creates the root CA in `bootstrap/ca/` (gitignored). Never overwrites an existing CA. | |
-| `make argocd` | Installs ArgoCD from `.charts/argo-cd` and a read-only deploy key for platform-infra (once). | needs `gh` |
-| `make root` | Applies the app-of-apps (`apps/dev/root.yaml`). | |
+| `make argocd` | Installs ArgoCD from `.charts/argo-cd` and, when `REPO_URL` is an SSH address, a read-only deploy key for platform-infra (once). | `gh` only for SSH |
+| `make root` | Applies the app-of-apps (`apps/dev/templates/root.yaml`) with the settings of `platform.env`. Again after changing one. | |
 | `make vault-init` | Initialises/unseals Vault, creates every secret and field listed in [`secrets.yaml`](secrets.yaml) (the catalog) that is missing, the policies and roles from its `readers`, the platform-dags git-sync deploy key. Idempotent. Later catalog changes are applied on merge by the Job `vault-sync`; run this again only for `prompt` values. | prompts for the catalog's `prompt` fields (the GHCR read token); writes `.vault-keys.json` |
 | `make vault-unseal` | Unseals Vault from `.vault-keys.json` and lifts the cordon left by `make stop`. **After every reboot** (or use `make start`). | |
 | `make stop` | Stops the whole platform cleanly, data kept: Vault snapshot, drain (every pod stops with its grace period), stop k3s. Asks first. ([Stop, start and reboot](../README.md#64-stop-start-and-reboot)) | sudo; `YES=1`, `NO_BACKUP=1` |
@@ -49,7 +50,7 @@ procedure is in [Building the platform](../README.md#6-building-the-platform).
 
 ### 1.2 Order for a new installation
 
-`cluster` → `ca` → `argocd` → `root` → `vault-init` → wait for all apps Healthy → `seed-samples` → create your user
+`env HOST=<host>` → `cluster` → `ca` → `argocd` → `root` → `vault-init` → wait for all apps Healthy → `seed-samples` → create your user
 ([Add a person](#43-add-a-person)). Then `export KUBECONFIG=/etc/rancher/k3s/k3s.yaml` before `kubectl`/`helm`.
 
 ### 1.3 Keep in a password manager
@@ -86,19 +87,15 @@ Per machine:
 <node-ip>  <host>
 ```
 
-- Linux/macOS: `/etc/hosts` (sudo). On the node itself use `<node-ip>` too, not `127.0.0.1`: admin routes check the
-  source address.
+- Linux/macOS: `/etc/hosts` (sudo). On the node itself use `<node-ip>` too.
 - Windows: `C:\Windows\System32\drivers\etc\hosts` (editor as Administrator).
 
-### 2.4 Check, in-cluster names and admin routes
+### 2.4 Check and in-cluster names
 
 Check: `curl -k https://<host>/` returns Traefik's `404 page not found`.
 
-Pods inside the cluster resolve the same name through a CoreDNS rewrite to Traefik (`manifests/pki/coredns-custom.yaml`),
+Pods inside the cluster resolve the same name through a CoreDNS rewrite to Traefik (`manifests/pki/templates/coredns-custom.yaml`),
 so services can call each other on the public URL.
-
-Admin-only routes (`/silo`, `/ranger`, `/starrocks`, TCP 9030) accept only `<admin-cidr>` and the node itself:
-`manifests/routing/middlewares.yaml`.
 
 <sub>[↑ Contents](#contents)</sub>
 

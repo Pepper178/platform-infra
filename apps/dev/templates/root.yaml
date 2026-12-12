@@ -1,0 +1,24 @@
+# App-of-apps: every Application in this chart, itself included. `make root` applies it with the values of
+# bootstrap/platform.env; from then on they live in this object only.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: root
+  namespace: argocd
+spec:
+  project: default
+  destination: {server: https://kubernetes.default.svc, namespace: argocd}
+  source:
+    repoURL: {{ .Values.repoURL }}
+    targetRevision: {{ .Values.revision }}
+    path: apps/dev
+    helm:
+      valuesObject:
+        host: {{ required "host is required: set HOST in bootstrap/platform.env" .Values.host | quote }}
+        repoURL: {{ required "repoURL is required" .Values.repoURL | quote }}
+        dagsRepoURL: {{ required "dagsRepoURL is required" .Values.dagsRepoURL | quote }}
+        revision: {{ .Values.revision | quote }}
+        title: {{ .Values.title | quote }}
+  syncPolicy:
+    automated: {prune: true, selfHeal: true}
+    retry: {limit: 10, backoff: {duration: 30s, factor: 2, maxDuration: 5m}}

@@ -1,6 +1,6 @@
-# Front page https://data-dev.pepper.io/ (in-house chart .charts/portal). Keys: .charts/portal/values.yaml.
+# Front page https://<host>/ (in-house chart .charts/portal). Keys: .charts/portal/values.yaml.
 # New service: add a card here; its logo is a single-colour SVG in .charts/portal/files/icons/.
-title: Pepper data platform
+# title and host come from apps/dev/templates/portal.yaml
 intro: One username and password for every service. Pick a tool and log in with your LDAP account.
 flow:
   - {name: Sources, note: databases and landed files}
@@ -29,14 +29,14 @@ sections:
         icon: account
         color: "#54635b"
         access: Everyone
-        url: https://data-dev.pepper.io:17170/
+        url: "https://{{ .Values.host }}:17170/"
       - name: StarRocks SQL
         description: Query the warehouse from DBeaver. Create a StarRocks connection with these settings.
         icon: sql
         color: "#0a7f6b"
         access: Everyone; analysts read the cube and rpt layers
         facts:
-          - {label: Host, value: data-dev.pepper.io}
+          - {label: Host, value: "{{ .Values.host }}"}
           - {label: Port, value: "9030"}
           - {label: User, value: your LDAP username}
   - name: Run the platform

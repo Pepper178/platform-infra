@@ -1,6 +1,6 @@
 # Apache Ranger (in-house chart .charts/ranger). Keys: .charts/ranger/values.yaml.
 contextPath: /ranger
-externalUrl: https://data-dev.pepper.io/ranger
+# externalUrl (the hostname) comes from apps/dev/templates/ranger.yaml
 db:
   host: platform-pg-rw.platform-db:5432
   name: ranger

@@ -1,0 +1,15 @@
+# Airflow UI + API at /airflow (Airflow serves under [api] base_url; no strip).
+apiVersion: traefik.io/v1alpha1
+kind: IngressRoute
+metadata:
+  name: airflow
+  namespace: airflow
+spec:
+  entryPoints: [websecure]
+  routes:
+    - match: Host(`{{ .Values.host }}`) && PathPrefix(`/airflow`)
+      kind: Rule
+      services:
+        - name: airflow-api-server
+          port: 8080
+  tls: {}

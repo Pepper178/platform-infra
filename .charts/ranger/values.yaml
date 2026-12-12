@@ -4,7 +4,7 @@ image:
   tag: ""                       # set in values/dev/ranger.yaml
   pullPolicy: IfNotPresent
 contextPath: /ranger             # served at https://<host>/ranger and http://ranger-admin.ranger:6080/ranger
-externalUrl: ""                  # https://data-dev.pepper.io/ranger
+externalUrl: ""                  # https://<host>/ranger
 db:
   host: platform-pg-rw.platform-db:5432
   name: ranger

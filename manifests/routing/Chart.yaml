@@ -1,0 +1,4 @@
+apiVersion: v2
+name: manifests-routing
+description: Traefik routes, one file per service, all on the platform's host.
+version: 1.0.0

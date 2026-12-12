@@ -1,0 +1,7 @@
+# What differs per installation. Nothing is filled in here: `make root` passes the values from bootstrap/platform.env
+# (gitignored) to the Application `root`, which keeps them in the cluster and hands them to every Application below.
+host: ""            # the one hostname, e.g. data.example.com
+repoURL: ""         # this repo, as ArgoCD reads it
+dagsRepoURL: ""     # platform-dags, as Airflow's git-sync reads it
+revision: main      # branch, tag or commit of this repo to deploy
+title: Data platform   # heading of the front page

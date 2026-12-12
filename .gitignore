@@ -7,3 +7,6 @@ samples/.data/
 # CI scratch
 .rendered/
 __pycache__/
+
+# Values of this installation (make env)
+bootstrap/platform.env

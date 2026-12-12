@@ -1,0 +1,4 @@
+apiVersion: v2
+name: platform-apps
+description: App-of-apps. Every ArgoCD Application of the platform; applied by `make root`, then managed by ArgoCD.
+version: 1.0.0
