@@ -1,6 +1,6 @@
 # Dev overrides + image tags for Ranger.
 image:
-  tag: 2.9.0-0e2ab81
+  tag: 2.9.0-d882805
 waitImage: ghcr.io/pepper178/postgresql:17.12-standard-trixie-348f22e
 resources:
   requests: {cpu: 250m, memory: 1Gi}
