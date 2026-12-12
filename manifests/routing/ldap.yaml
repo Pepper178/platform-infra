@@ -13,15 +13,6 @@ spec:
     replacement: https://data-dev.pepper.io:17170/
     permanent: false
 ---
-# Login calls per client address: slows down password guessing (lldap has no lockout of its own).
-apiVersion: traefik.io/v1alpha1
-kind: Middleware
-metadata:
-  name: ldap-login-ratelimit
-  namespace: ldap
-spec:
-  rateLimit: {average: 30, period: 1m, burst: 20}
----
 apiVersion: traefik.io/v1alpha1
 kind: IngressRoute
 metadata:
@@ -49,7 +40,7 @@ spec:
     - match: Host(`data-dev.pepper.io`) && PathPrefix(`/auth/`)
       kind: Rule
       middlewares:
-        - {name: ldap-login-ratelimit, namespace: ldap}
+        - {name: login-ratelimit, namespace: ingress}
       services:
         - {name: lldap, port: 17170}
     - match: Host(`data-dev.pepper.io`)

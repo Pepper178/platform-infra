@@ -146,7 +146,7 @@ Show one with `scripts/vault-secret.sh get <path>`, from the repo root.
 | Silo | root user | `silo/root` |
 | Polaris | root principal | `polaris/root` |
 | Metabase | local admin (email + password) | `metabase/admin` |
-| ArgoCD | none: local admin disabled (SSO only); in an emergency re-enable `admin.enabled` in `values/base/argo-cd.yaml`, or use `kubectl` | |
+| ArgoCD | none: local admin disabled (LDAP accounts only); in an emergency re-enable `admin.enabled` in `values/base/argo-cd.yaml`, or use `kubectl` | |
 | Airflow | none: LDAP accounts only | |
 
 Most of these passwords are read by each service **once, at its first start**: to change one, change it in the
