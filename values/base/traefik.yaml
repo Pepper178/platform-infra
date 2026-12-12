@@ -47,6 +47,6 @@ ingressClass:
 service:
   spec:
     type: LoadBalancer # k3s ServiceLB binds node ports 80/443/9030/17170
-    externalTrafficPolicy: Local # keep client source IP for ip-allowlist-admin
+    externalTrafficPolicy: Local # keep the client address for login-ratelimit
 accessLog:
   enabled: true

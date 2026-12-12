@@ -18,27 +18,3 @@ metadata:
   namespace: ingress
 spec:
   rateLimit: {average: 30, period: 1m, burst: 20}
----
-# Admin-only UIs (Silo console, StarRocks FE UI and 9030).
-# DEV: ADMIN_LAN_CIDR = 192.168.254.0/24. Change sourceRange to your LAN CIDR.
-apiVersion: traefik.io/v1alpha1
-kind: Middleware
-metadata:
-  name: ip-allowlist-admin
-  namespace: ingress
-spec:
-  ipAllowList:
-    sourceRange:
-      - 192.168.254.0/24   # ADMIN_LAN_CIDR
-      - 10.42.0.1/32       # the node itself (k3s cni0 gateway; node-local requests arrive from here)
----
-apiVersion: traefik.io/v1alpha1
-kind: MiddlewareTCP
-metadata:
-  name: ip-allowlist-admin
-  namespace: ingress
-spec:
-  ipAllowList:
-    sourceRange:
-      - 192.168.254.0/24   # ADMIN_LAN_CIDR
-      - 10.42.0.1/32       # the node itself
