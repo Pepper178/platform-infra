@@ -1,0 +1,42 @@
+# nginx in front of the StarRocks FE web UI (sidecar in the FE pod, values/base/starrocks.yaml sidecars; route:
+# manifests/routing/starrocks.yaml). The FE has no base-path setting: its pages link to /system, /backend, /static/...
+# at the root of the host, which is not StarRocks there, so under /starrocks every menu link was a 404 and the page had
+# no styles. Here those links get the /starrocks prefix. SQL (9030) does not pass through it.
+# After a change: kubectl -n starrocks delete pod starrocks-fe-0 (SQL is down for about a minute)
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: starrocks-ui-proxy
+data:
+  default.conf: |
+    server {
+      listen 8031;
+      server_tokens off;
+      client_max_body_size 0;
+      location / {
+        proxy_pass http://127.0.0.1:8030;
+        proxy_http_version 1.1;
+        proxy_set_header Host $http_host;
+        proxy_set_header Accept-Encoding "";          # sub_filter cannot read compressed answers
+        proxy_cookie_path / /starrocks/;              # cookies are shared by every service on the host
+        proxy_redirect ~^/(?!/)(.*)$ /starrocks/$1;
+        proxy_request_buffering off;
+        proxy_read_timeout 5m;
+        sub_filter_types text/css;                    # text/html is always on
+        sub_filter_once off;
+        sub_filter 'href="/' 'href="/starrocks/';
+        sub_filter 'src="/' 'src="/starrocks/';
+        sub_filter "url('/static/" "url('/starrocks/static/";   # icon fonts in bootstrap.css
+      }
+    }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: starrocks-ui-proxy
+spec:
+  selector:
+    app.kubernetes.io/component: fe
+    app.starrocks.ownerreference/name: starrocks-fe
+  ports:
+    - {name: http, port: 8031, targetPort: 8031}

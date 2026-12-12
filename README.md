@@ -500,7 +500,8 @@ exact key names first**; never guess keys. Render locally: `scripts/render-chart
 4. Add `apps/dev/<svc>.yaml` (copy an existing one; set `sync-wave`, namespace, `releaseName`).
 5. Secrets: [Add a secret](#83-add-a-secret).
 6. Route: an IngressRoute in `manifests/routing/` under its own path (prefer the app's native base path; use a
-   Traefik `stripPrefix` middleware only if the app has none).
+   Traefik `stripPrefix` middleware only if the app has none). With `stripPrefix`, click through the UI: an app that
+   links to the root of the host needs its links rewritten, as done for StarRocks (`manifests/starrocks/fe-ui-proxy.yaml`).
 7. Login: let it check LDAP itself: a bind account `svc-<name>` (`directory.serviceAccounts` and `ldapClients` in
    `values/base/lldap.yaml`, `ldap/svc-<name>` in `bootstrap/secrets.yaml`, its env name in ExternalSecret `ldap-init`),
    then the service's LDAP settings with a group → role mapping. A service that cannot do LDAP: forward-auth at Traefik.
@@ -1094,6 +1095,7 @@ to re-run), lands the marketing CSVs in `ldz/olist_marketing/*/load_date=<date>/
 | `Access denied; you need ... privilege` in StarRocks | No policy matches: see the Ranger audit log, then the policy files. New group member: wait for `ranger-usersync` or run it now. |
 | `raw_ldz` filter/aggregation on a path column returns nothing | StarRocks 4.1.8 bug with `columns_from_path`; read `load_date` from the file (already done). |
 | Catalog secrets in FE logs | StarRocks 4.1.8 logs all catalog properties in plain text on `ALTER CATALOG` (and on journal replay): starrocks-init never alters catalogs; never do it by hand. Known limitations: `raw_ldz` view SQL (read-only `ldz-reader` key) is logged when views are created; `fe.audit.log` does not mask `iceberg.catalog.oauth2.credential` (once per catalog creation). Check: `scripts/check-fe-log-secrets.sh`. |
+| FE web UI (`/starrocks`) without styles, or its menu links (System, Backends, Logs) return 404 | The FE has no base-path setting and links to the root of the host. The sidecar `ui-proxy` in the FE pod adds the prefix (`manifests/starrocks/fe-ui-proxy.yaml`): check `kubectl -n starrocks logs starrocks-fe-0 -c ui-proxy`. After a StarRocks upgrade, look for new link forms its `sub_filter` lines do not cover. After changing the config: `kubectl -n starrocks delete pod starrocks-fe-0`. |
 | SQL TLS certificate renewed but clients see the old one | The FE reads its keystore at start: `kubectl -n starrocks delete pod starrocks-fe-0` (yearly). |
 
 
